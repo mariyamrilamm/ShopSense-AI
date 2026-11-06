@@ -1,0 +1,43 @@
+import os
+from pydantic_settings import BaseSettings
+from typing import List
+
+class Settings(BaseSettings):
+    APP_NAME: str = "ShopSense AI"
+    APP_VERSION: str = "1.0.0"
+    DEBUG: bool = True
+    
+    # Database: Supports PostgreSQL or falls back seamlessly to SQLite for local development
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./shopsense.db")
+    
+    # Security
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "shopsense-ai-super-secret-production-key-2026")
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    
+    # Cloudinary Integration
+    CLOUDINARY_CLOUD_NAME: str = os.getenv("CLOUDINARY_CLOUD_NAME", "")
+    CLOUDINARY_API_KEY: str = os.getenv("CLOUDINARY_API_KEY", "")
+    CLOUDINARY_API_SECRET: str = os.getenv("CLOUDINARY_API_SECRET", "")
+    
+    # External AI & Try-on APIs
+    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    VTON_API_KEY: str = os.getenv("VTON_API_KEY", "")
+    VTON_API_URL: str = os.getenv("VTON_API_URL", "")
+    
+    # File Uploads Local Storage Fallback
+    UPLOAD_DIR: str = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
+    
+    # CORS
+    CORS_ORIGINS: List[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3001",
+    ]
+
+    class Config:
+        env_file = ".env"
+        extra = "allow"
+
+settings = Settings()

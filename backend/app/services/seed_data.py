@@ -1,0 +1,559 @@
+import datetime
+from sqlalchemy.orm import Session
+from app.models.models import (
+    User, Customer, Category, Supplier, Product, ProductImage,
+    ProductVariant, Inventory, Festival, DemandScore, SalesForecast,
+    PriceRecommendation, Order, OrderItem, Search, ChatMessage,
+    Wishlist, Cart, CartItem, CustomerPreference
+)
+from app.services.auth_service import hash_password
+
+def seed_database(db: Session):
+    # Check if already seeded
+    existing_user = db.query(User).filter(User.email == "admin@shopsense.ai").first()
+    if existing_user:
+        return
+
+    print("[Seed] Seeding database with initial data...")
+
+    # 1. Users & Customers
+    admin_user = User(
+        email="admin@shopsense.ai",
+        hashed_password=hash_password("Admin@ShopSense2026"),
+        full_name="Retail Manager",
+        role="admin",
+        is_active=True
+    )
+    db.add(admin_user)
+
+    customer_user = User(
+        email="sophia@shopsense.ai",
+        hashed_password=hash_password("Sophia@2026"),
+        full_name="Sophia Sharma",
+        role="customer",
+        is_active=True
+    )
+    db.add(customer_user)
+    db.flush()
+
+    customer_profile = Customer(
+        user_id=customer_user.id,
+        phone="+91 98765 43210",
+        address="42 Lotus Boulevard, Indiranagar",
+        city="Bengaluru",
+        state="Karnataka",
+        postal_code="560038"
+    )
+    db.add(customer_profile)
+
+    customer_pref = CustomerPreference(
+        user_id=customer_user.id,
+        preferred_colors=["Baby Pink", "Blush Pink", "Ivory", "Rose Gold"],
+        preferred_categories=["Dresses", "Kurtas", "Ethnic Wear"],
+        budget_min=1000.0,
+        budget_max=4000.0,
+        favorite_occasions=["Birthdays", "Festivals", "Casual outings"],
+        style_tags=["Romantic", "Chic", "Graceful"],
+        consent_granted=True
+    )
+    db.add(customer_pref)
+
+    # 2. Categories
+    categories_data = [
+        ("Dresses", "dresses", "Elegant dresses for birthdays, brunches, and celebrations", "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=800&q=80"),
+        ("Tops", "tops", "Chic everyday tops, blouses, and knitwear", "https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=800&q=80"),
+        ("Jeans", "jeans", "Tailored high-rise denims and relaxed fits", "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?w=800&q=80"),
+        ("Kurtas", "kurtas", "Festive and everyday hand-embroidered kurtas", "https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=800&q=80"),
+        ("Ethnic Wear", "ethnic-wear", "Anarkalis, lehengas, and celebration sets", "https://images.unsplash.com/photo-1583391733956-3750e0ff4e8b?w=800&q=80"),
+        ("Skirts", "skirts", "Flowy tulle, pleated, and wrap skirts", "https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?w=800&q=80"),
+        ("Shoes", "shoes", "Block heels, strappy stilettos, and mules", "https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=800&q=80"),
+        ("Handbags", "handbags", "Quilted crossbodies, tote bags, and clutches", "https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=800&q=80"),
+        ("Accessories", "accessories", "Dainty pearl jewellery, earrings, and scarves", "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=800&q=80"),
+    ]
+
+    cat_map = {}
+    for name, slug, desc, img in categories_data:
+        cat = Category(name=name, slug=slug, description=desc, image_url=img)
+        db.add(cat)
+        db.flush()
+        cat_map[slug] = cat.id
+
+    # 3. Suppliers
+    suppliers_data = [
+        ("Aura Textiles & Silk Co.", "aura@suppliers.com", "+91 91234 56789", "Surat, Gujarat", 5, 4.9),
+        ("Blush Atelier Couture", "blush@suppliers.com", "+91 92345 67890", "Jaipur, Rajasthan", 7, 4.8),
+        ("Heritage Crafts & Weaves", "heritage@suppliers.com", "+91 93456 78901", "Varanasi, UP", 10, 4.7),
+        ("Luxe Accessories Studio", "luxe@suppliers.com", "+91 94567 89012", "Mumbai, Maharashtra", 4, 4.8)
+    ]
+    sup_map = {}
+    for name, email, phone, addr, lead, rat in suppliers_data:
+        sup = Supplier(name=name, contact_email=email, phone=phone, address=addr, lead_time_days=lead, rating=rat)
+        db.add(sup)
+        db.flush()
+        sup_map[name] = sup.id
+
+    # 4. Festivals
+    festivals_data = [
+        (
+            "Diwali Festive Gala", "diwali-festive-gala",
+            "The festival of lights — celebrate in opulent silks, rose gold embellishments, and festive pinks.",
+            datetime.datetime(2026, 11, 1), datetime.datetime(2026, 11, 6),
+            "Pan-India", ["Gold", "Baby Pink", "Maroon", "Rose Gold"],
+            ["Ethnic Wear", "Kurtas", "Festive Sarees"],
+            "https://images.unsplash.com/photo-1605651202774-7d573fd3f12d?w=800&q=80"
+        ),
+        (
+            "Winter Wedding Season", "wedding-season",
+            "Romantic silhouettes, pastel lehengas, and ethereal evening gowns for cocktail and sangeet nights.",
+            datetime.datetime(2026, 11, 15), datetime.datetime(2026, 12, 30),
+            "Pan-India", ["Blush Pink", "Ivory", "Rose Gold", "Sage Green"],
+            ["Ethnic Wear", "Dresses", "Shoes", "Accessories"],
+            "https://images.unsplash.com/photo-1519741497674-611481863552?w=800&q=80"
+        ),
+        (
+            "Christmas & New Year Glam", "christmas-new-year",
+            "Sparkle and shine with slip dresses, party heels, and statement evening bags.",
+            datetime.datetime(2026, 12, 20), datetime.datetime(2027, 1, 3),
+            "National", ["Rose Gold", "Wine Red", "Cream", "Silver"],
+            ["Dresses", "Shoes", "Handbags", "Accessories"],
+            "https://images.unsplash.com/photo-1512389142860-9c449e58a543?w=800&q=80"
+        ),
+        (
+            "Navratri Celebration", "navratri-celebration",
+            "Nine nights of dance and joy with vibrant flare skirts and embellished kurtas.",
+            datetime.datetime(2026, 10, 10), datetime.datetime(2026, 10, 19),
+            "West & North", ["Rani Pink", "Mustard Yellow", "Royal Blue", "Emerald"],
+            ["Ethnic Wear", "Skirts", "Kurtas"],
+            "https://images.unsplash.com/photo-1583391733956-3750e0ff4e8b?w=800&q=80"
+        ),
+    ]
+    for name, slug, desc, s_date, e_date, reg, cols, styles, img in festivals_data:
+        fest = Festival(
+            name=name, slug=slug, description=desc,
+            start_date=s_date, end_date=e_date, region=reg,
+            suggested_colors=cols, suggested_styles=styles,
+            image_url=img, is_active=True
+        )
+        db.add(fest)
+
+    # 5. Products Catalogue (Real Data with exact prices, discounts, stock, variants)
+    products_seed = [
+        {
+            "name": "Blush Rose Pleated Midi Dress",
+            "slug": "blush-rose-pleated-midi-dress",
+            "description": "Crafted from accordion-pleated chiffon in a gentle blush rose hue. Features a sweetheart neckline, delicate flutter sleeves, and an airy midi skirt perfect for restaurant celebrations and birthday dinners.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1899.0,
+            "original_price": 2799.0,
+            "discount_percent": 32.0,
+            "sku": "DRS-BLUSH-001",
+            "occasion": "Birthday",
+            "style_type": "Romantic Chic",
+            "rating": 4.9,
+            "total_reviews": 48,
+            "images": [
+                ("https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=800&q=80", True),
+                ("https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=800&q=80", False)
+            ],
+            "variants": [
+                ("XS", "Blush Pink", "#FFD1DC", "DRS-BLUSH-001-XS", 8),
+                ("S", "Blush Pink", "#FFD1DC", "DRS-BLUSH-001-S", 12),
+                ("M", "Blush Pink", "#FFD1DC", "DRS-BLUSH-001-M", 15),
+                ("L", "Blush Pink", "#FFD1DC", "DRS-BLUSH-001-L", 10),
+                ("M", "Cream Ivory", "#FFFDD0", "DRS-CREAM-001-M", 8)
+            ]
+        },
+        {
+            "name": "Aura Silk Anarkali Kurta Set",
+            "slug": "aura-silk-anarkali-kurta-set",
+            "description": "Exquisite chanderi silk anarkali kurta paired with tapered pants and an organza dupatta embellished with rose gold gota patti embroidery. Regal choice for festivals and weddings.",
+            "category": "ethnic-wear",
+            "supplier": "Heritage Crafts & Weaves",
+            "price": 3499.0,
+            "original_price": 4999.0,
+            "discount_percent": 30.0,
+            "sku": "ETH-AURA-002",
+            "occasion": "Wedding",
+            "style_type": "Festive Ethnic",
+            "rating": 4.9,
+            "total_reviews": 64,
+            "images": [
+                ("https://images.unsplash.com/photo-1583391733956-3750e0ff4e8b?w=800&q=80", True),
+                ("https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=800&q=80", False)
+            ],
+            "variants": [
+                ("S", "Baby Pink & Gold", "#FFD1DC", "ETH-AURA-002-S", 6),
+                ("M", "Baby Pink & Gold", "#FFD1DC", "ETH-AURA-002-M", 10),
+                ("L", "Baby Pink & Gold", "#FFD1DC", "ETH-AURA-002-L", 8),
+                ("XL", "Baby Pink & Gold", "#FFD1DC", "ETH-AURA-002-XL", 4)
+            ]
+        },
+        {
+            "name": "Pastel Organza Tiered Sundress",
+            "slug": "pastel-organza-tiered-sundress",
+            "description": "Sunlit perfection with layered tiers in soft pastel pink. Includes adjustable bow shoulder ties and smocked bodice for a flattering silhouette.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1499.0,
+            "original_price": 2199.0,
+            "discount_percent": 32.0,
+            "sku": "DRS-ORGANZA-003",
+            "occasion": "College",
+            "style_type": "Casual Minimal",
+            "rating": 4.7,
+            "total_reviews": 32,
+            "images": [
+                ("https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?w=800&q=80", True)
+            ],
+            "variants": [
+                ("S", "Baby Pink", "#FFB6C1", "DRS-ORG-003-S", 14),
+                ("M", "Baby Pink", "#FFB6C1", "DRS-ORG-003-M", 20),
+                ("L", "Baby Pink", "#FFB6C1", "DRS-ORG-003-L", 12)
+            ]
+        },
+        {
+            "name": "Embroidered Chanderi Straight Kurta",
+            "slug": "embroidered-chanderi-straight-kurta",
+            "description": "Breathable chanderi cotton kurta with subtle tonal thread embroidery and keyhole neck detail. Pairs seamlessly with palazzos or light denim.",
+            "category": "kurtas",
+            "supplier": "Aura Textiles & Silk Co.",
+            "price": 1299.0,
+            "original_price": 1899.0,
+            "discount_percent": 31.0,
+            "sku": "KRT-CHAND-004",
+            "occasion": "Casual",
+            "style_type": "Modern Ethnic",
+            "rating": 4.8,
+            "total_reviews": 29,
+            "images": [
+                ("https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=800&q=80", True)
+            ],
+            "variants": [
+                ("XS", "Cream Blush", "#FFF0F5", "KRT-CHAND-004-XS", 6),
+                ("S", "Cream Blush", "#FFF0F5", "KRT-CHAND-004-S", 15),
+                ("M", "Cream Blush", "#FFF0F5", "KRT-CHAND-004-M", 18),
+                ("L", "Cream Blush", "#FFF0F5", "KRT-CHAND-004-L", 10)
+            ]
+        },
+        {
+            "name": "Satin Halter Slip Cocktail Dress",
+            "slug": "satin-halter-slip-cocktail-dress",
+            "description": "Liquid satin cocktail dress with a drape halter neck and open back in luminous rose gold. Ideal for birthday soirees and upscale restaurant dinners.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1999.0,
+            "original_price": 3299.0,
+            "discount_percent": 39.0,
+            "sku": "DRS-SATIN-005",
+            "occasion": "Party",
+            "style_type": "Evening Glam",
+            "rating": 4.9,
+            "total_reviews": 56,
+            "images": [
+                ("https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=800&q=80", True)
+            ],
+            "variants": [
+                ("S", "Rose Gold", "#B76E79", "DRS-SATIN-005-S", 8),
+                ("M", "Rose Gold", "#B76E79", "DRS-SATIN-005-M", 14),
+                ("L", "Rose Gold", "#B76E79", "DRS-SATIN-005-L", 9)
+            ]
+        },
+        {
+            "name": "High-Rise Wide-Leg Tailored Jeans",
+            "slug": "high-rise-wide-leg-tailored-jeans",
+            "description": "Premium 100% cotton denim with flattering high waist and clean wide-leg cut. An everyday staple with timeless elegance.",
+            "category": "jeans",
+            "supplier": "Aura Textiles & Silk Co.",
+            "price": 1799.0,
+            "original_price": 2499.0,
+            "discount_percent": 28.0,
+            "sku": "JNS-WIDE-006",
+            "occasion": "Casual",
+            "style_type": "Minimal Chic",
+            "rating": 4.6,
+            "total_reviews": 38,
+            "images": [
+                ("https://images.unsplash.com/photo-1541099649105-f69ad21f3246?w=800&q=80", True)
+            ],
+            "variants": [
+                ("26", "Ecru Cream", "#F5F5DC", "JNS-WIDE-006-26", 10),
+                ("28", "Ecru Cream", "#F5F5DC", "JNS-WIDE-006-28", 16),
+                ("30", "Ecru Cream", "#F5F5DC", "JNS-WIDE-006-30", 12),
+                ("32", "Ecru Cream", "#F5F5DC", "JNS-WIDE-006-32", 6)
+            ]
+        },
+        {
+            "name": "Silk Organza Wrap Blouse",
+            "slug": "silk-organza-wrap-blouse",
+            "description": "Dramatic poet sleeves and an adjustable wrap waist cut from semi-sheer silk organza. Pairs exquisitely with high-rise trousers or skirts.",
+            "category": "tops",
+            "supplier": "Blush Atelier Couture",
+            "price": 1299.0,
+            "original_price": 1899.0,
+            "discount_percent": 31.0,
+            "sku": "TOP-WRAP-007",
+            "occasion": "Restaurant",
+            "style_type": "Romantic Chic",
+            "rating": 4.8,
+            "total_reviews": 24,
+            "images": [
+                ("https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=800&q=80", True)
+            ],
+            "variants": [
+                ("S", "Blush Pink", "#FFD1DC", "TOP-WRAP-007-S", 12),
+                ("M", "Blush Pink", "#FFD1DC", "TOP-WRAP-007-M", 15),
+                ("L", "Blush Pink", "#FFD1DC", "TOP-WRAP-007-L", 10)
+            ]
+        },
+        {
+            "name": "Flared Tulle Ballet Skirt",
+            "slug": "flared-tulle-ballet-skirt",
+            "description": "Voluminous four-layer tulle skirt with an elasticated metallic waistband. Dreamy and enchanting for birthday celebrations and festivals.",
+            "category": "skirts",
+            "supplier": "Blush Atelier Couture",
+            "price": 1599.0,
+            "original_price": 2299.0,
+            "discount_percent": 30.0,
+            "sku": "SKT-TULLE-008",
+            "occasion": "Birthday",
+            "style_type": "Romantic Chic",
+            "rating": 4.7,
+            "total_reviews": 19,
+            "images": [
+                ("https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?w=800&q=80", True)
+            ],
+            "variants": [
+                ("Free Size", "Dusty Rose", "#DCAE96", "SKT-TULLE-008-FS", 18)
+            ]
+        },
+        {
+            "name": "Strappy Rose Gold Block Heels",
+            "slug": "strappy-rose-gold-block-heels",
+            "description": "Cushioned memory-foam insole with metallic rose-gold vegan leather straps and a supportive 2.5-inch block heel for comfortable all-evening wear.",
+            "category": "shoes",
+            "supplier": "Luxe Accessories Studio",
+            "price": 1499.0,
+            "original_price": 2199.0,
+            "discount_percent": 32.0,
+            "sku": "SH-HEEL-009",
+            "occasion": "Party",
+            "style_type": "Evening Glam",
+            "rating": 4.9,
+            "total_reviews": 42,
+            "images": [
+                ("https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=800&q=80", True)
+            ],
+            "variants": [
+                ("36", "Rose Gold", "#B76E79", "SH-HEEL-009-36", 6),
+                ("37", "Rose Gold", "#B76E79", "SH-HEEL-009-37", 10),
+                ("38", "Rose Gold", "#B76E79", "SH-HEEL-009-38", 12),
+                ("39", "Rose Gold", "#B76E79", "SH-HEEL-009-39", 8)
+            ]
+        },
+        {
+            "name": "Blush Quilted Crossbody Bag",
+            "slug": "blush-quilted-crossbody-bag",
+            "description": "Signature diamond-quilted vegan leather with a brushed gold turn-lock clasp and woven chain shoulder strap. Sized for phone, lip gloss, and essentials.",
+            "category": "handbags",
+            "supplier": "Luxe Accessories Studio",
+            "price": 1299.0,
+            "original_price": 1899.0,
+            "discount_percent": 31.0,
+            "sku": "BAG-QUILT-010",
+            "occasion": "Restaurant",
+            "style_type": "Luxury Classic",
+            "rating": 4.8,
+            "total_reviews": 51,
+            "images": [
+                ("https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=800&q=80", True)
+            ],
+            "variants": [
+                ("One Size", "Blush Pink", "#FFD1DC", "BAG-QUILT-010-OS", 24)
+            ]
+        },
+        {
+            "name": "Dainty Freshwater Pearl Jewellery Set",
+            "slug": "dainty-freshwater-pearl-jewellery-set",
+            "description": "Hand-strung baroque freshwater pearls with 18k gold-plated hypoallergenic chain and matching stud earrings. Understated luxury for any outfit.",
+            "category": "accessories",
+            "supplier": "Luxe Accessories Studio",
+            "price": 699.0,
+            "original_price": 1099.0,
+            "discount_percent": 36.0,
+            "sku": "ACC-PEARL-011",
+            "occasion": "Casual",
+            "style_type": "Minimal Chic",
+            "rating": 4.9,
+            "total_reviews": 73,
+            "images": [
+                ("https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=800&q=80", True)
+            ],
+            "variants": [
+                ("One Size", "Pearl & Gold", "#FDFBF7", "ACC-PEARL-011-OS", 45)
+            ]
+        },
+        {
+            "name": "Banarasi Katan Silk Festive Saree",
+            "slug": "banarasi-katan-silk-festive-saree",
+            "description": "Authentic handloom pure katan silk saree in vivid rani pink with intricate gold zari brocade motifs across the pallu. Unmatched festive splendour.",
+            "category": "ethnic-wear",
+            "supplier": "Heritage Crafts & Weaves",
+            "price": 4899.0,
+            "original_price": 6999.0,
+            "discount_percent": 30.0,
+            "sku": "ETH-BANARASI-012",
+            "occasion": "Festivals",
+            "style_type": "Heritage Royal",
+            "rating": 5.0,
+            "total_reviews": 18,
+            "images": [
+                ("https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=800&q=80", True)
+            ],
+            "variants": [
+                ("Free Size", "Rani Pink & Gold", "#E30B5C", "ETH-BAN-012-FS", 3)  # LOW STOCK: 3 units!
+            ]
+        }
+    ]
+
+    prod_objs = []
+    for p_info in products_seed:
+        cat_id = cat_map.get(p_info["category"])
+        sup_id = sup_map.get(p_info["supplier"])
+
+        prod = Product(
+            name=p_info["name"],
+            slug=p_info["slug"],
+            description=p_info["description"],
+            category_id=cat_id,
+            supplier_id=sup_id,
+            price=p_info["price"],
+            original_price=p_info["original_price"],
+            discount_percent=p_info["discount_percent"],
+            sku=p_info["sku"],
+            occasion=p_info["occasion"],
+            style_type=p_info["style_type"],
+            rating=p_info["rating"],
+            total_reviews=p_info["total_reviews"],
+            is_active=True
+        )
+        db.add(prod)
+        db.flush()
+        prod_objs.append(prod)
+
+        # Images
+        for idx, (img_url, is_primary) in enumerate(p_info["images"]):
+            img = ProductImage(
+                product_id=prod.id,
+                image_url=img_url,
+                is_primary=is_primary,
+                display_order=idx
+            )
+            db.add(img)
+
+        # Variants & Inventory
+        for size, color, code, v_sku, stock in p_info["variants"]:
+            variant = ProductVariant(
+                product_id=prod.id,
+                size=size,
+                color=color,
+                color_code=code,
+                sku_variant=v_sku,
+                additional_price=0.0
+            )
+            db.add(variant)
+            db.flush()
+
+            inv = Inventory(
+                variant_id=variant.id,
+                total_stock=stock + 2,
+                available_stock=stock,
+                reserved_stock=2,
+                incoming_stock=5 if stock <= 5 else 0,
+                damaged_returned_stock=0,
+                reorder_point=5
+            )
+            db.add(inv)
+
+    db.commit()
+
+    # 6. Seed Demand Scores & Sales Forecasts
+    for prod in prod_objs:
+        is_hero = "Blush" in prod.name or "Aura" in prod.name or "Satin" in prod.name
+        s_score = 88.0 if is_hero else 42.0
+        c_score = 92.0 if is_hero else 35.0
+        w_score = 80.0 if is_hero else 30.0
+        a_score = 85.0 if is_hero else 25.0
+        p_score = 78.0 if is_hero else 20.0
+        u_score = 15.0 if is_hero else 5.0
+
+        # Formula: D = 0.15S + 0.20C + 0.10W + 0.15A + 0.30P + 0.10U
+        d_val = round(0.15*s_score + 0.20*c_score + 0.10*w_score + 0.15*a_score + 0.30*p_score + 0.10*u_score, 1)
+        d_level = "high" if d_val >= 65 else ("medium" if d_val >= 35 else "low")
+        d_trend = "increasing" if is_hero else "stable"
+
+        ds = DemandScore(
+            product_id=prod.id,
+            search_score=s_score,
+            chat_score=c_score,
+            wishlist_score=w_score,
+            cart_score=a_score,
+            purchase_score=p_score,
+            unmet_demand_score=u_score,
+            composite_demand_score=d_val,
+            demand_level=d_level,
+            trend_direction=d_trend
+        )
+        db.add(ds)
+
+        # Sales forecast for next 30 days
+        pred_units = 65 if is_hero else 18
+        sf = SalesForecast(
+            product_id=prod.id,
+            forecast_period="Next 30 Days",
+            predicted_sales_units=pred_units,
+            confidence_lower=int(pred_units * 0.8),
+            confidence_upper=int(pred_units * 1.25),
+            growth_rate=18.5 if is_hero else 4.2
+        )
+        db.add(sf)
+
+    # 7. Seed Sample Orders and Searches for realistic analytics
+    sample_order = Order(
+        order_number="ORD-2026-9041",
+        user_id=customer_user.id,
+        customer_id=customer_profile.id,
+        total_amount=3398.0,
+        discount_amount=400.0,
+        status="delivered",
+        payment_status="paid",
+        shipping_address={"city": "Bengaluru", "state": "Karnataka", "pincode": "560038"}
+    )
+    db.add(sample_order)
+    db.flush()
+
+    order_item1 = OrderItem(
+        order_id=sample_order.id,
+        product_id=prod_objs[0].id,
+        variant_id=prod_objs[0].variants[1].id,
+        quantity=1,
+        unit_price=1899.0,
+        total_price=1899.0
+    )
+    order_item2 = OrderItem(
+        order_id=sample_order.id,
+        product_id=prod_objs[8].id,
+        variant_id=prod_objs[8].variants[1].id,
+        quantity=1,
+        unit_price=1499.0,
+        total_price=1499.0
+    )
+    db.add(order_item1)
+    db.add(order_item2)
+
+    # Searches
+    for q in ["baby pink birthday dress", "wedding outfit", "kurtas under 2000", "blush pink", "rose gold heels"]:
+        db.add(Search(user_id=customer_user.id, query=q, results_count=4))
+
+    db.commit()
+    print("[Seed] Database successfully seeded with 12 products, categories, festivals, and analytics!")
