@@ -47,3 +47,51 @@ def test_admin_login():
     res_analytics = client.get("/admin/analytics", headers=headers)
     assert res_analytics.status_code == 200
     assert "total_sales" in res_analytics.json()
+
+    # Test admin demand predictions
+    res_demand = client.get("/admin/demand", headers=headers)
+    assert res_demand.status_code == 200
+    assert isinstance(res_demand.json(), list)
+
+    # Test admin pricing recommendations
+    res_pricing = client.get("/admin/pricing/suggestions", headers=headers)
+    assert res_pricing.status_code == 200
+    assert isinstance(res_pricing.json(), list)
+
+def test_festivals_api():
+    response = client.get("/festivals")
+    assert response.status_code == 200
+    fests = response.json()
+    assert len(fests) >= 4
+    assert any(f["slug"] == "diwali-festive-gala" for f in fests)
+
+def test_virtual_try_on_flow():
+    # Submit a virtual try-on session with valid multipart upload
+    import io
+    fake_img = io.BytesIO(b"dummy image data for testing")
+    response = client.post(
+        "/try-on",
+        data={"product_id": 1, "consent_given": "true"},
+        files={"photo": ("user_photo.jpg", fake_img, "image/jpeg")}
+    )
+    assert response.status_code == 200
+    session_data = response.json()
+    assert "session_id" in session_data
+    assert "result_image_url" in session_data
+    assert "visual approximation" in session_data["notice"].lower()
+
+def test_customer_preferences_flow():
+    # Login customer
+    res_cust_login = client.post("/auth/login", json={
+        "email": "sophia@shopsense.ai",
+        "password": "Sophia@2026"
+    })
+    assert res_cust_login.status_code == 200
+    token = res_cust_login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Get style DNA
+    res_pref = client.get("/customer/preferences", headers=headers)
+    assert res_pref.status_code == 200
+    dna = res_pref.json()
+    assert "Baby Pink" in dna["preferred_colors"]

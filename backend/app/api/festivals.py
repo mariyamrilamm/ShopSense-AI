@@ -11,6 +11,7 @@ from app.api.products import format_product_out
 
 router = APIRouter(prefix="/festivals", tags=["Festivals"])
 
+@router.get("", response_model=List[FestivalOut])
 @router.get("/upcoming", response_model=List[FestivalOut])
 def get_upcoming_festivals(db: Session = Depends(get_db)):
     festivals = db.query(Festival).filter(Festival.is_active == True).order_by(Festival.start_date.asc()).all()
