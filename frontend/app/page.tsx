@@ -11,7 +11,7 @@ import { ChatPanel } from "@/components/chat/ChatPanel";
 import { CartDrawer } from "@/components/store/CartDrawer";
 import { ProductModal } from "@/components/store/ProductModal";
 import { AuthModal } from "@/components/store/AuthModal";
-import { Sparkles, Loader2, Wand2 } from "lucide-react";
+import { Sparkles, Loader2, Filter, ArrowRight } from "lucide-react";
 import { fetchApi } from "@/lib/api";
 import { useRouter } from "next/navigation";
 
@@ -19,9 +19,10 @@ export default function HomePage() {
   const router = useRouter();
   const [products, setProducts] = useState<ProductType[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isChatOpen, setIsChatOpen] = useState(true); // Always open side-by-side on desktop (Design A)
+  const [isChatOpen, setIsChatOpen] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<ProductType | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
 
   const initialFilters: FilterState = {
     category: null,
@@ -36,7 +37,7 @@ export default function HomePage() {
 
   const [filters, setFilters] = useState<FilterState>(initialFilters);
 
-  // Fetch products from backend
+  // Load products from backend
   const loadProducts = async () => {
     setIsLoading(true);
     try {
@@ -76,70 +77,96 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen bg-cream-50/50 flex flex-col font-sans text-gray-900 selection:bg-brand-200">
-      {/* Header */}
+    <div className="min-h-screen bg-[#fdf1f4] flex flex-col font-sans text-gray-900 selection:bg-brand-200">
+      {/* Header matching visual reference */}
       <Header
         onSearchSubmit={handleSearchSubmit}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
       />
 
-      {/* Main Container - Design A Layout: Storefront (Left) + Integrated Chatbot (Right) */}
-      <div className="flex-1 flex flex-col lg:flex-row max-w-[1720px] w-full mx-auto relative">
+      {/* Main Container - Design A: Storefront (Left) + Integrated AI Chatbot (Right) */}
+      <div className="flex-1 flex flex-col lg:flex-row max-w-[1720px] w-full mx-auto px-2 sm:px-4 lg:px-6 relative gap-4">
+        
         {/* LEFT COLUMN: Fashion Shopping Website */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-8 w-full max-w-7xl mx-auto overflow-hidden">
-          {/* Hero Banner */}
+        <main className="flex-1 py-4 sm:py-6 overflow-hidden">
+          {/* Hero Banner with Dress Happier ♡ & Find Your Perfect Style */}
           <HeroBanner
             onShopNowClick={() => {
               document.getElementById("products")?.scrollIntoView({ behavior: "smooth" });
             }}
-            onAskAiClick={() => setIsChatOpen(true)}
           />
 
-          {/* Categories Bar */}
+          {/* Categories Pill Bar */}
           <CategoryPills
             activeCategory={filters.category}
             onSelectCategory={(slug) => setFilters({ ...filters, category: slug })}
           />
 
-          {/* Filter Bar */}
-          <div id="products">
+          {/* New Arrivals Section Header matching reference */}
+          <div id="products" className="flex items-center justify-between mb-4 px-1">
+            <h2 className="font-serif text-lg sm:text-xl font-bold text-gray-900 flex items-center gap-1.5">
+              <span>New Arrivals</span>
+              <span className="text-amber-400">✨</span>
+            </h2>
+
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setShowFilters(!showFilters)}
+                className="text-xs text-gray-600 hover:text-[#d6286a] flex items-center gap-1 font-medium bg-white px-2.5 py-1 rounded-full border border-brand-200 shadow-2xs"
+              >
+                <Filter className="w-3 h-3" />
+                <span>{showFilters ? "Hide Filters" : "Filter & Sort"}</span>
+              </button>
+
+              <button
+                onClick={() => setFilters(initialFilters)}
+                className="text-xs font-semibold text-[#d6286a] hover:underline flex items-center gap-0.5"
+              >
+                <span>View All</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          {/* Optional Expanded Filter Drawer */}
+          {showFilters && (
             <ProductFilters
               filters={filters}
               onChange={setFilters}
               onReset={() => setFilters(initialFilters)}
               totalResults={products.length}
             />
-          </div>
+          )}
 
-          {/* Product Catalogue Grid */}
+          {/* Product Catalogue Grid (4 columns matching reference image) */}
           <div className="min-h-[400px]">
             {isLoading ? (
               <div className="flex flex-col items-center justify-center py-20 space-y-3">
-                <Loader2 className="w-8 h-8 text-brand-500 animate-spin" />
-                <span className="text-sm text-gray-500 font-medium">
+                <Loader2 className="w-8 h-8 text-[#e8437f] animate-spin" />
+                <span className="text-xs text-gray-500 font-medium">
                   Loading verified pieces from live catalogue...
                 </span>
               </div>
             ) : products.length === 0 ? (
-              <div className="text-center py-20 bg-white rounded-3xl border border-brand-100 p-8">
-                <div className="w-14 h-14 rounded-full bg-brand-50 text-brand-500 flex items-center justify-center mx-auto mb-3">
-                  <Sparkles className="w-7 h-7" />
+              <div className="text-center py-20 bg-white rounded-3xl border border-brand-100 p-8 shadow-2xs">
+                <div className="w-12 h-12 rounded-full bg-brand-50 text-brand-500 flex items-center justify-center mx-auto mb-3">
+                  <Sparkles className="w-6 h-6" />
                 </div>
-                <h4 className="font-serif text-lg font-bold text-gray-900 mb-1">
-                  No matching items found
+                <h4 className="font-serif text-base font-bold text-gray-900 mb-1">
+                  No matching garments found
                 </h4>
                 <p className="text-xs text-gray-500 max-w-sm mx-auto mb-4">
-                  We couldn't find items matching your active filter criteria. Try adjusting the budget or colour filters.
+                  Try adjusting the active filters or explore our all new arrivals.
                 </p>
                 <button
                   onClick={() => setFilters(initialFilters)}
-                  className="px-5 py-2.5 bg-brand-500 text-white rounded-full text-xs font-semibold hover:bg-brand-600 transition-colors"
+                  className="px-5 py-2 bg-[#e8437f] text-white rounded-full text-xs font-semibold hover:bg-[#d6286a] transition-colors"
                 >
-                  Clear All Filters
+                  Clear Filters
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6">
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4.5">
                 {products.map((prod) => (
                   <ProductCard
                     key={prod.id}
@@ -153,7 +180,7 @@ export default function HomePage() {
           </div>
         </main>
 
-        {/* RIGHT COLUMN: Integrated AI Chatbot Panel (Design A) */}
+        {/* RIGHT COLUMN: Integrated AI Chatbot Panel matching reference */}
         <ChatPanel
           isOpen={isChatOpen}
           onClose={() => setIsChatOpen(false)}
@@ -162,14 +189,14 @@ export default function HomePage() {
         />
       </div>
 
-      {/* Floating Assistant Trigger (on mobile or when closed) */}
+      {/* Floating Assistant Trigger (when panel is closed on mobile) */}
       {!isChatOpen && (
         <button
           onClick={() => setIsChatOpen(true)}
-          className="fixed bottom-6 right-6 z-40 bg-gradient-to-r from-brand-500 to-brand-600 text-white p-4 rounded-full shadow-2xl hover:scale-105 transition-all flex items-center gap-2.5 group"
+          className="fixed bottom-6 right-6 z-40 bg-[#e8437f] hover:bg-[#d6286a] text-white p-3.5 rounded-full shadow-lg hover:scale-105 transition-all flex items-center gap-2"
           title="Open ShopSense AI Assistant"
         >
-          <Sparkles className="w-5 h-5 group-hover:rotate-12 transition-transform" />
+          <Sparkles className="w-5 h-5" />
           <span className="text-xs font-bold hidden sm:inline">Ask AI Assistant</span>
         </button>
       )}

@@ -136,8 +136,103 @@ def seed_database(db: Session):
         )
         db.add(fest)
 
-    # 5. Products Catalogue (Real Data with exact prices, discounts, stock, variants)
+    # 5. Products Catalogue (Real Data with exact prices, discounts, stock, variants matching visual reference)
     products_seed = [
+        {
+            "name": "Floral Puff Sleeve Dress",
+            "slug": "floral-puff-sleeve-dress",
+            "description": "Crafted from accordion-pleated chiffon with a delicate floral print, feminine puff sleeves, and sweetheart neckline. Features subtle pastel tones ideal for birthdays and celebrations.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1599.0,
+            "original_price": 1999.0,
+            "discount_percent": 20.0,
+            "sku": "DRS-FLORAL-001",
+            "occasion": "Birthday",
+            "style_type": "Romantic Chic",
+            "rating": 4.7,
+            "total_reviews": 1200,
+            "images": [
+                ("https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=800&q=80", True),
+                ("https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=800&q=80", False)
+            ],
+            "variants": [
+                ("XS", "Blush Floral", "#FFD1DC", "DRS-FLORAL-001-XS", 10),
+                ("S", "Blush Floral", "#FFD1DC", "DRS-FLORAL-001-S", 15),
+                ("M", "Blush Floral", "#FFD1DC", "DRS-FLORAL-001-M", 20),
+                ("L", "Blush Floral", "#FFD1DC", "DRS-FLORAL-001-L", 12)
+            ]
+        },
+        {
+            "name": "Elegant Midi Dress",
+            "slug": "elegant-midi-dress",
+            "description": "Elegantly tailored midi dress in solid baby pink with fluttering cap sleeves and a tailored waist. Perfect balance of sophistication and comfort for brunches and dinners.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1699.0,
+            "original_price": 1999.0,
+            "discount_percent": 15.0,
+            "sku": "DRS-MIDI-002",
+            "occasion": "Birthday",
+            "style_type": "Classic Chic",
+            "rating": 4.8,
+            "total_reviews": 856,
+            "images": [
+                ("https://images.unsplash.com/photo-1568252542512-9fe8fe9c87bb?w=800&q=80", True)
+            ],
+            "variants": [
+                ("S", "Baby Pink", "#FFB6C1", "DRS-MIDI-002-S", 14),
+                ("M", "Baby Pink", "#FFB6C1", "DRS-MIDI-002-M", 18),
+                ("L", "Baby Pink", "#FFB6C1", "DRS-MIDI-002-L", 8)
+            ]
+        },
+        {
+            "name": "Tiered Dress",
+            "slug": "tiered-dress",
+            "description": "Airy layered tiers with button-down front in luminous blush pink. Designed for graceful movement and effortless styling.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1499.0,
+            "original_price": 1999.0,
+            "discount_percent": 25.0,
+            "sku": "DRS-TIERED-003",
+            "occasion": "Birthday",
+            "style_type": "Modern Casual",
+            "rating": 4.6,
+            "total_reviews": 720,
+            "images": [
+                ("https://images.unsplash.com/photo-1585487000160-6ebcfceb0d03?w=800&q=80", True)
+            ],
+            "variants": [
+                ("S", "Pastel Pink", "#FFD1DC", "DRS-TIERED-003-S", 12),
+                ("M", "Pastel Pink", "#FFD1DC", "DRS-TIERED-003-M", 16),
+                ("L", "Pastel Pink", "#FFD1DC", "DRS-TIERED-003-L", 10)
+            ]
+        },
+        {
+            "name": "Square Neck Dress",
+            "slug": "square-neck-dress",
+            "description": "Clean square neckline with puff shoulders and a cinched smocked bodice in soft rose pink. Flattering on every silhouette.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1639.0,
+            "original_price": 1999.0,
+            "discount_percent": 18.0,
+            "sku": "DRS-SQUARE-004",
+            "occasion": "Birthday",
+            "style_type": "Modern Chic",
+            "rating": 4.7,
+            "total_reviews": 930,
+            "images": [
+                ("https://images.unsplash.com/photo-1539109136881-3be0616acf4b?w=800&q=80", True)
+            ],
+            "variants": [
+                ("XS", "Blush Pink", "#FFD1DC", "DRS-SQUARE-004-XS", 8),
+                ("S", "Blush Pink", "#FFD1DC", "DRS-SQUARE-004-S", 14),
+                ("M", "Blush Pink", "#FFD1DC", "DRS-SQUARE-004-M", 18),
+                ("L", "Blush Pink", "#FFD1DC", "DRS-SQUARE-004-L", 10)
+            ]
+        },
         {
             "name": "Blush Rose Pleated Midi Dress",
             "slug": "blush-rose-pleated-midi-dress",

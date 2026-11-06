@@ -24,6 +24,7 @@ module.exports = {
           light: '#fff2f5',
           DEFAULT: '#ffdbe4',
           dark: '#fcaec1',
+          bg: '#fdf1f3',
         },
         cream: {
           50: '#fdfbf9',
@@ -35,6 +36,7 @@ module.exports = {
       fontFamily: {
         serif: ['Playfair Display', 'Georgia', 'serif'],
         sans: ['Inter', 'system-ui', 'sans-serif'],
+        script: ['"Dancing Script"', '"Caveat"', 'cursive'],
       },
       boxShadow: {
         'soft': '0 4px 20px -2px rgba(235, 70, 119, 0.08)',
