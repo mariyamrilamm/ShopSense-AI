@@ -85,8 +85,15 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               <h2 className="font-serif text-2xl font-bold text-gray-900 leading-tight">
                 {product.name}
               </h2>
-              <div className="text-[11px] text-gray-400 font-mono mt-1">
-                SKU: {product.sku} | Occasion: {product.occasion}
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                <span className="text-[11px] text-gray-500 font-mono">
+                  SKU: {product.sku} | Occasion: {product.occasion} {product.material ? `| Material: ${product.material}` : ""}
+                </span>
+                {product.is_trending && (
+                  <span className="bg-[#e8437f] text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow-xs uppercase tracking-wide">
+                    🔥 Trending
+                  </span>
+                )}
               </div>
 
               {/* Price */}

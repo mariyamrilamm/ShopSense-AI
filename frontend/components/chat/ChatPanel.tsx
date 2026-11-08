@@ -337,6 +337,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                   alt={prod.name}
                                   className="w-full h-full object-cover"
                                 />
+                                {prod.is_trending && (
+                                  <div className="absolute top-1 left-1 bg-[#e8437f] text-white text-[8px] font-bold px-1.5 py-0.5 rounded-full shadow-xs">
+                                    🔥
+                                  </div>
+                                )}
                                 <button
                                   type="button"
                                   onClick={(e) => {

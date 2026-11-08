@@ -97,6 +97,7 @@ class CentralAgentOrchestrator:
         is_accessory_request = any(k in msg_lower for k in ["matching accessory", "accessories", "jewellery", "shoes to match", "bag to go with"])
         is_try_on_request = any(k in msg_lower for k in ["virtual try-on", "try this on", "try-on", "how does it look"])
         is_outfit_request = any(k in msg_lower for k in ["suggest a complete outfit", "complete outfit", "outfit combination", "style an outfit"])
+        is_trending_request = "trend" in msg_lower
 
         tools_called = []
         suggested_products = []
@@ -164,6 +165,7 @@ class CentralAgentOrchestrator:
                 max_price=context.get("budget"),
                 color=context.get("color"),
                 occasion=context.get("occasion"),
+                trending_only=is_trending_request,
                 in_stock_only=True
             )
 
@@ -173,7 +175,8 @@ class CentralAgentOrchestrator:
                     "category": context.get("category"),
                     "budget_limit": context.get("budget"),
                     "color": context.get("color"),
-                    "occasion": context.get("occasion")
+                    "occasion": context.get("occasion"),
+                    "trending_only": is_trending_request
                 },
                 "result_summary": f"Found {len(results)} verified in-stock items"
             })
@@ -187,9 +190,11 @@ class CentralAgentOrchestrator:
                 })
                 fallback = search_products(db, in_stock_only=True)[:3]
                 suggested_products = fallback
+                budget_val = context.get("budget")
+                budget_suffix = f" under ₹{budget_val:,.0f}" if budget_val else ""
                 reply_text = (
-                    f"I couldn't find an exact match for {context.get('color', '')} {context.get('category', 'outfits')} "
-                    f"under ₹{context.get('budget', 0):,.0f}. However, here are our closest trending alternatives that match your style vibe:"
+                    f"I couldn't find an exact match for {context.get('color') or ''} {context.get('category') or 'outfits'}"
+                    f"{budget_suffix}. However, here are our closest trending alternatives that match your style vibe:"
                 )
                 styling_advice = "Try relaxing the budget slightly or exploring our versatile separates."
             else:
@@ -198,11 +203,15 @@ class CentralAgentOrchestrator:
                 color_str = f" in {context.get('color')}" if context.get("color") else ""
                 occ_str = f" for your {context.get('occasion')} celebration" if context.get("occasion") else ""
 
-                reply_text = (
-                    f"Absolutely! Here are verified in-stock fashion pieces{color_str}{occ_str}{budget_str}. "
-                    "Each piece has been verified directly in our live inventory."
-                )
-                styling_advice = "Styling Tip: Midi and tiered cuts offer great movement. You can dress them up with heels or keep them effortless with chic slides."
+                if is_trending_request:
+                    reply_text = "Here are our top trending fashion pieces right now! ✨ These styles are currently loved by our community for their exceptional drape and aesthetic."
+                    styling_advice = "Styling Tip: Pair these trending pieces with minimal jewellery and nude heels for a chic, contemporary aesthetic."
+                else:
+                    reply_text = (
+                        f"Absolutely! Here are verified in-stock fashion pieces{color_str}{occ_str}{budget_str}. "
+                        "Each piece has been verified directly in our live inventory."
+                    )
+                    styling_advice = "Styling Tip: Midi and tiered cuts offer great movement. You can dress them up with heels or keep them effortless with chic slides."
 
         # Follow up suggestions
         follow_ups = [
@@ -247,8 +256,10 @@ class CentralAgentOrchestrator:
                 discount_percent=p.discount_percent,
                 sku=p.sku,
                 is_active=p.is_active,
+                is_trending=getattr(p, "is_trending", False) or False,
                 occasion=p.occasion,
                 style_type=p.style_type,
+                material=getattr(p, "material", "Cotton") or "Cotton",
                 rating=p.rating,
                 total_reviews=p.total_reviews,
                 primary_image=primary_img,

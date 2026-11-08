@@ -95,6 +95,7 @@ export const ProductFilters: React.FC<ProductFiltersProps> = ({
               onChange={handleSortChange}
               className="text-xs font-semibold bg-brand-50 text-gray-800 border border-brand-200 rounded-full px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400"
             >
+              <option value="trending">🔥 Trending Now</option>
               <option value="popular">Popularity & Rating</option>
               <option value="price_asc">Price: Low to High</option>
               <option value="price_desc">Price: High to Low</option>

@@ -16,6 +16,8 @@ export interface ProductType {
   discount_percent: number;
   sku: string;
   is_active: boolean;
+  is_trending?: boolean;
+  material?: string;
   occasion: string;
   style_type: string;
   rating: number;
@@ -82,6 +84,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           className="w-full h-full object-cover object-top group-hover:scale-103 transition-transform duration-500"
           loading="lazy"
         />
+
+        {/* Trending Badge */}
+        {product.is_trending && (
+          <div className="absolute top-3 left-3 bg-[#e8437f] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full shadow-sm flex items-center gap-1 z-10 tracking-wide uppercase">
+            <span>🔥</span>
+            <span>Trending</span>
+          </div>
+        )}
 
         {/* Wishlist Heart Icon Circle Button on Top-Right */}
         <button

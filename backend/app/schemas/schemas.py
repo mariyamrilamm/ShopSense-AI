@@ -117,8 +117,10 @@ class ProductOut(BaseModel):
     discount_percent: float
     sku: str
     is_active: bool
+    is_trending: bool = False
     occasion: str
     style_type: str
+    material: Optional[str] = "Cotton"
     rating: float
     total_reviews: int
     primary_image: Optional[str] = None
@@ -144,8 +146,10 @@ class ProductCreate(BaseModel):
     original_price: float
     discount_percent: Optional[float] = 0.0
     sku: str
+    is_trending: Optional[bool] = False
     occasion: Optional[str] = "Casual"
     style_type: Optional[str] = "Modern"
+    material: Optional[str] = "Cotton"
     variants: Optional[List[ProductVariantCreate]] = []
 
 class ProductUpdate(BaseModel):
@@ -155,8 +159,10 @@ class ProductUpdate(BaseModel):
     price: Optional[float] = None
     original_price: Optional[float] = None
     discount_percent: Optional[float] = None
+    is_trending: Optional[bool] = None
     occasion: Optional[str] = None
     style_type: Optional[str] = None
+    material: Optional[str] = None
     is_active: Optional[bool] = None
 
 # ==================== CART SCHEMAS ====================

@@ -8,7 +8,8 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     
     # Database: Supports PostgreSQL or falls back seamlessly to SQLite for local development
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./shopsense.db")
+    _BASE_DIR: str = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(_BASE_DIR, 'shopsense.db')}")
     
     # Security
     SECRET_KEY: str = os.getenv("SECRET_KEY", "shopsense-ai-super-secret-production-key-2026")

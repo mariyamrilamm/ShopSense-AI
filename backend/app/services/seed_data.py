@@ -500,6 +500,8 @@ def seed_database(db: Session):
             "sku": "ETH-BANARASI-012",
             "occasion": "Festivals",
             "style_type": "Heritage Royal",
+            "material": "Pure Katan Silk",
+            "is_trending": False,
             "rating": 5.0,
             "total_reviews": 18,
             "images": [
@@ -507,6 +509,222 @@ def seed_database(db: Session):
             ],
             "variants": [
                 ("Free Size", "Rani Pink & Gold", "#E30B5C", "ETH-BAN-012-FS", 3)  # LOW STOCK: 3 units!
+            ]
+        },
+        {
+            "name": "Vintage Washed Button-Down Denim Dress",
+            "slug": "vintage-washed-button-down-denim-dress",
+            "description": "Premium structured cotton denim midi dress with contrast stitching, full-length button front, and a cinched tie-belt for effortless styling.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1799.0,
+            "original_price": 2499.0,
+            "discount_percent": 28.0,
+            "sku": "DRS-DENIM-005",
+            "occasion": "Casual",
+            "style_type": "Chic Casual",
+            "material": "Cotton Denim",
+            "is_trending": True,
+            "rating": 4.8,
+            "total_reviews": 340,
+            "images": [
+                ("/uploads/denim_dress.jpg", True)
+            ],
+            "variants": [
+                ("XS", "Denim Blue", "#3a608f", "DRS-DENIM-005-XS", 8),
+                ("S", "Denim Blue", "#3a608f", "DRS-DENIM-005-S", 16),
+                ("M", "Denim Blue", "#3a608f", "DRS-DENIM-005-M", 22),
+                ("L", "Denim Blue", "#3a608f", "DRS-DENIM-005-L", 18),
+                ("XL", "Denim Blue", "#3a608f", "DRS-DENIM-005-XL", 10),
+            ]
+        },
+        {
+            "name": "Celestial Blue Flowy Maxi Gown",
+            "slug": "celestial-blue-flowy-maxi-gown",
+            "description": "Ethereal floor-length pleated maxi gown in soft celestial blue chiffon with flutter sleeves and cascading tiered hem.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 2299.0,
+            "original_price": 2999.0,
+            "discount_percent": 23.0,
+            "sku": "DRS-MAXI-006",
+            "occasion": "Party",
+            "style_type": "Romantic Chic",
+            "material": "Pleated Chiffon",
+            "is_trending": True,
+            "rating": 4.9,
+            "total_reviews": 215,
+            "images": [
+                ("/uploads/maxi_gown.jpg", True)
+            ],
+            "variants": [
+                ("XS", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-XS", 8),
+                ("S", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-S", 15),
+                ("M", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-M", 20),
+                ("L", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-L", 14),
+                ("XL", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-XL", 6),
+            ]
+        },
+        {
+            "name": "Embroidered Sage Green Straight Kurta",
+            "slug": "embroidered-sage-green-straight-kurta",
+            "description": "Elegant straight-cut kurta crafted from rich chanderi cotton silk with delicate tonal threadwork and side slits for graceful movement.",
+            "category": "kurtas",
+            "supplier": "Heritage Crafts & Weaves",
+            "price": 1499.0,
+            "original_price": 1999.0,
+            "discount_percent": 25.0,
+            "sku": "KRT-SAGE-007",
+            "occasion": "Festive",
+            "style_type": "Ethnic Grace",
+            "material": "Chanderi Silk Cotton",
+            "is_trending": True,
+            "rating": 4.8,
+            "total_reviews": 180,
+            "images": [
+                ("/uploads/kurta.jpg", True)
+            ],
+            "variants": [
+                ("S", "Sage Green", "#9caf88", "KRT-SAGE-007-S", 14),
+                ("M", "Sage Green", "#9caf88", "KRT-SAGE-007-M", 25),
+                ("L", "Sage Green", "#9caf88", "KRT-SAGE-007-L", 20),
+                ("XL", "Sage Green", "#9caf88", "KRT-SAGE-007-XL", 15),
+                ("XXL", "Sage Green", "#9caf88", "KRT-SAGE-007-XXL", 8),
+            ]
+        },
+        {
+            "name": "Royal Ivory Zari Embroidered Salwar Suit",
+            "slug": "royal-ivory-zari-salwar-suit",
+            "description": "Luminous ivory and golden zari embroidered salwar suit set complete with matching tapered trousers and sheer organza dupatta.",
+            "category": "ethnic-wear",
+            "supplier": "Heritage Crafts & Weaves",
+            "price": 2899.0,
+            "original_price": 3799.0,
+            "discount_percent": 24.0,
+            "sku": "ETH-SALWAR-008",
+            "occasion": "Festive",
+            "style_type": "Heritage Elegance",
+            "material": "Chanderi Silk & Organza",
+            "is_trending": True,
+            "rating": 4.9,
+            "total_reviews": 145,
+            "images": [
+                ("/uploads/salwar.jpg", True)
+            ],
+            "variants": [
+                ("S", "Ivory Gold", "#fffff0", "ETH-SALWAR-008-S", 10),
+                ("M", "Ivory Gold", "#fffff0", "ETH-SALWAR-008-M", 20),
+                ("L", "Ivory Gold", "#fffff0", "ETH-SALWAR-008-L", 18),
+                ("XL", "Ivory Gold", "#fffff0", "ETH-SALWAR-008-XL", 12),
+                ("XXL", "Ivory Gold", "#fffff0", "ETH-SALWAR-008-XXL", 8),
+            ]
+        },
+        {
+            "name": "Flared Crepe Modest Abaya",
+            "slug": "flared-crepe-modest-abaya",
+            "description": "Flowy premium nida crepe modest abaya with flared silhouette, loose bishop sleeves, and subtle self-textured detailing.",
+            "category": "ethnic-wear",
+            "supplier": "Aura Textiles & Silk Co.",
+            "price": 2499.0,
+            "original_price": 3299.0,
+            "discount_percent": 24.0,
+            "sku": "ETH-ABAYA-009",
+            "occasion": "Festive",
+            "style_type": "Modest Elegance",
+            "material": "Nida Crepe",
+            "is_trending": True,
+            "rating": 4.9,
+            "total_reviews": 160,
+            "images": [
+                ("/uploads/abaya.jpg", True)
+            ],
+            "variants": [
+                ("XS", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-XS", 10),
+                ("S", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-S", 15),
+                ("M", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-M", 20),
+                ("L", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-L", 15),
+                ("XL", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-XL", 10),
+            ]
+        },
+        {
+            "name": "Bridal Champagne Lace Wedding Gown",
+            "slug": "bridal-champagne-lace-wedding-gown",
+            "description": "Breathtaking bridal champagne lace gown with embroidered bodice, sweetheart neckline, delicate cap sleeves, and sweeping court train.",
+            "category": "dresses",
+            "supplier": "Blush Atelier Couture",
+            "price": 1999.0,
+            "original_price": 2999.0,
+            "discount_percent": 33.0,
+            "sku": "DRS-WEDDING-010",
+            "occasion": "wedding",
+            "style_type": "Bridal Couture",
+            "material": "Embroidered Tulle & Satin",
+            "is_trending": False,
+            "rating": 4.9,
+            "total_reviews": 98,
+            "images": [
+                ("/uploads/wedding_gown.jpg", True)
+            ],
+            "variants": [
+                ("XS", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-XS", 6),
+                ("S", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-S", 12),
+                ("M", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-M", 18),
+                ("L", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-L", 12),
+                ("XL", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-XL", 6),
+            ]
+        },
+        {
+            "name": "Glam Crimson Red Party Top",
+            "slug": "glam-crimson-red-party-top",
+            "description": "Vibrant party-ready crimson top in rich stretch satin knit with flattering square neckline and fitted silhouette.",
+            "category": "tops",
+            "supplier": "Blush Atelier Couture",
+            "price": 999.0,
+            "original_price": 1499.0,
+            "discount_percent": 33.0,
+            "sku": "TOP-PARTY-011",
+            "occasion": "party",
+            "style_type": "Evening Glam",
+            "material": "Ribbed Satin Knit",
+            "is_trending": False,
+            "rating": 4.7,
+            "total_reviews": 112,
+            "images": [
+                ("/uploads/party_top.jpg", True)
+            ],
+            "variants": [
+                ("XS", "Crimson Red", "#990000", "TOP-PARTY-011-XS", 12),
+                ("S", "Crimson Red", "#990000", "TOP-PARTY-011-S", 25),
+                ("M", "Crimson Red", "#990000", "TOP-PARTY-011-M", 30),
+                ("L", "Crimson Red", "#990000", "TOP-PARTY-011-L", 20),
+                ("XL", "Crimson Red", "#990000", "TOP-PARTY-011-XL", 10),
+            ]
+        },
+        {
+            "name": "High-Rise Slim Fit Party Jeans",
+            "slug": "high-rise-slim-fit-party-jeans",
+            "description": "Tailored slim-fit stretch party jeans with high-rise waist, sculpting contour seams, and clean deep indigo wash.",
+            "category": "jeans",
+            "supplier": "Aura Textiles & Silk Co.",
+            "price": 1599.0,
+            "original_price": 2199.0,
+            "discount_percent": 27.0,
+            "sku": "JNS-PARTY-012",
+            "occasion": "party",
+            "style_type": "Nightout Chic",
+            "material": "Stretch Denim Cotton",
+            "is_trending": False,
+            "rating": 4.8,
+            "total_reviews": 85,
+            "images": [
+                ("/uploads/party_jeans.jpg", True)
+            ],
+            "variants": [
+                ("26", "Denim Blue", "#2b4c7e", "JNS-PARTY-012-26", 10),
+                ("28", "Denim Blue", "#2b4c7e", "JNS-PARTY-012-28", 18),
+                ("30", "Denim Blue", "#2b4c7e", "JNS-PARTY-012-30", 25),
+                ("32", "Denim Blue", "#2b4c7e", "JNS-PARTY-012-32", 20),
+                ("34", "Denim Blue", "#2b4c7e", "JNS-PARTY-012-34", 10),
             ]
         }
     ]
@@ -528,6 +746,8 @@ def seed_database(db: Session):
             sku=p_info["sku"],
             occasion=p_info["occasion"],
             style_type=p_info["style_type"],
+            material=p_info.get("material", "Cotton"),
+            is_trending=p_info.get("is_trending", False),
             rating=p_info["rating"],
             total_reviews=p_info["total_reviews"],
             is_active=True

@@ -95,8 +95,10 @@ class Product(Base):
     discount_percent = Column(Float, default=0.0)
     sku = Column(String(100), unique=True, nullable=False, index=True)
     is_active = Column(Boolean, default=True)
+    is_trending = Column(Boolean, default=False, index=True)
     occasion = Column(String(100), default="Casual")  # Casual, Birthday, Wedding, Festival, Party, College, Work
     style_type = Column(String(100), default="Modern")  # Modern, Ethnic, Minimal, Chic, Festive
+    material = Column(String(100), default="Cotton")
     rating = Column(Float, default=4.8)
     total_reviews = Column(Integer, default=12)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)

@@ -40,8 +40,10 @@ def format_product_out(p: Product) -> ProductOut:
         discount_percent=p.discount_percent,
         sku=p.sku,
         is_active=p.is_active,
+        is_trending=getattr(p, "is_trending", False) or False,
         occasion=p.occasion,
         style_type=p.style_type,
+        material=getattr(p, "material", "Cotton") or "Cotton",
         rating=p.rating,
         total_reviews=p.total_reviews,
         primary_image=primary_img,
@@ -65,12 +67,16 @@ def get_products(
     size: Optional[str] = Query(None),
     occasion: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
-    sort_by: Optional[str] = Query("popular", description="popular, price_asc, price_desc, rating, newest"),
+    trending: Optional[bool] = Query(None, description="Filter by trending products"),
+    sort_by: Optional[str] = Query("popular", description="popular, trending, price_asc, price_desc, rating, newest"),
     in_stock_only: Optional[bool] = Query(False),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
     query = db.query(Product).filter(Product.is_active == True)
+
+    if trending is not None:
+        query = query.filter(Product.is_trending == trending)
 
     if category:
         cat = db.query(Category).filter(
@@ -105,6 +111,8 @@ def get_products(
         query = query.order_by(desc(Product.price))
     elif sort_by == "rating":
         query = query.order_by(desc(Product.rating))
+    elif sort_by == "trending":
+        query = query.order_by(desc(Product.is_trending), desc(Product.total_reviews))
     elif sort_by == "newest":
         query = query.order_by(desc(Product.created_at))
     else:  # popular

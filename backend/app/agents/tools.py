@@ -13,6 +13,7 @@ def search_products(
     min_price: Optional[float] = None,
     color: Optional[str] = None,
     occasion: Optional[str] = None,
+    trending_only: bool = False,
     in_stock_only: bool = True
 ) -> List[Product]:
     """
@@ -20,6 +21,9 @@ def search_products(
     Never invents products.
     """
     filters = [Product.is_active == True]
+
+    if trending_only or (query and "trend" in query.lower()):
+        filters.append(Product.is_trending == True)
 
     if max_price is not None:
         filters.append(Product.price <= max_price)
@@ -38,7 +42,7 @@ def search_products(
 
     q_builder = db.query(Product).filter(and_(*filters))
 
-    if query:
+    if query and "trend" not in query.lower():
         q_clean = query.strip()
         q_builder = q_builder.filter(
             or_(
@@ -48,7 +52,7 @@ def search_products(
             )
         )
 
-    products = q_builder.all()
+    products = q_builder.order_by(Product.is_trending.desc(), Product.total_reviews.desc()).all()
 
     # Filter by color if requested
     if color:
