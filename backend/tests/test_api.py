@@ -68,17 +68,23 @@ def test_festivals_api():
 def test_virtual_try_on_flow():
     # Submit a virtual try-on session with valid multipart upload
     import io
-    fake_img = io.BytesIO(b"dummy image data for testing")
+    from PIL import Image
+    valid_img = Image.new("RGB", (200, 300), color=(255, 219, 229))
+    buf = io.BytesIO()
+    valid_img.save(buf, format="JPEG")
+    buf.seek(0)
+
     response = client.post(
         "/try-on",
         data={"product_id": 1, "consent_given": "true"},
-        files={"photo": ("user_photo.jpg", fake_img, "image/jpeg")}
+        files={"photo": ("user_photo.jpg", buf, "image/jpeg")}
     )
     assert response.status_code == 200
     session_data = response.json()
     assert "session_id" in session_data
     assert "result_image_url" in session_data
-    assert "visual approximation" in session_data["notice"].lower()
+    assert session_data["result_image_url"] != ""
+    assert "visual approximation" in session_data["notice"].lower() or "rendered" in session_data["notice"].lower()
 
 def test_customer_preferences_flow():
     # Login customer

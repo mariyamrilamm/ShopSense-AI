@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # External AI & Try-on APIs
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    FASHN_API_KEY: str = os.getenv("FASHN_API_KEY", "")
+    FAL_KEY: str = os.getenv("FAL_KEY", "")
+    REPLICATE_API_TOKEN: str = os.getenv("REPLICATE_API_TOKEN", "")
+    HF_TOKEN: str = os.getenv("HF_TOKEN", "")
     VTON_API_KEY: str = os.getenv("VTON_API_KEY", "")
     VTON_API_URL: str = os.getenv("VTON_API_URL", "")
     

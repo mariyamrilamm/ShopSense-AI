@@ -43,6 +43,8 @@ htmlcov/
 *.sqlite3
 uploads/*
 !uploads/.gitkeep
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # Environment variables & local secrets
 .env

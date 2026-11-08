@@ -245,17 +245,27 @@ class TryOnRequest(BaseModel):
     consent_given: bool = True
     color_preference: Optional[str] = None
     size_preference: Optional[str] = None
+    existing_user_image_url: Optional[str] = None
 
 class TryOnResponse(BaseModel):
     session_id: int
     product_id: int
     product_name: str
+    garment_image_url: Optional[str] = None
     user_image_url: str
     result_image_url: str
     status: str
     is_simulated: bool
+    provider: str
+    execution_time_seconds: Optional[float] = None
     notice: str
     styling_tips: List[str]
+
+class VtonProviderStatus(BaseModel):
+    active_provider: str
+    configured_providers: List[str]
+    available_providers: List[str]
+    setup_instructions: Dict[str, str]
 
 # ==================== OUTFIT CREATOR SCHEMAS ====================
 class OutfitRequest(BaseModel):
