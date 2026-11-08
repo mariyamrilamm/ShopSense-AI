@@ -1,7 +1,9 @@
 import uuid
+from datetime import datetime
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from app.database.connection import get_db
 from app.models.models import (
     User, Customer, Cart, CartItem, Product, ProductVariant,
@@ -11,7 +13,8 @@ from app.models.models import (
 from app.schemas.schemas import (
     ChatMessageIn, ChatMessageOut, ConversationOut,
     CartOut, CartItemAdd, CartItemOut, OrderCreate, OrderOut,
-    OutfitRequest, OutfitRecommendationOut, OutfitItemOut, ProductOut
+    OutfitRequest, OutfitRecommendationOut, OutfitItemOut, ProductOut,
+    CustomiseFormIn, CustomiseResponse
 )
 from app.services.auth_service import get_optional_current_user, get_current_user
 from app.agents.orchestrator import CentralAgentOrchestrator
@@ -43,6 +46,204 @@ def chat_message(
         user=current_user
     )
     return response
+
+@router.post("/chat/customise", response_model=CustomiseResponse)
+def chat_customise(
+    form_in: CustomiseFormIn,
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    db: Session = Depends(get_db)
+):
+    session_id = form_in.session_id or "default-session"
+    conv = db.query(Conversation).filter(Conversation.session_id == session_id).first()
+    if not conv:
+        conv = Conversation(
+            session_id=session_id,
+            user_id=current_user.id if current_user else None,
+            context_data={}
+        )
+        db.add(conv)
+        db.flush()
+
+    # Build customer summary message
+    summary_parts = []
+    if form_in.occasion:
+        summary_parts.append(f"Occasion: {form_in.occasion.capitalize()}")
+    if form_in.dress_type:
+        summary_parts.append(f"Type: {form_in.dress_type.title()}")
+    if form_in.budget:
+        summary_parts.append(f"Budget: ₹{form_in.budget:,.0f}")
+    if form_in.colours:
+        summary_parts.append(f"Colours: {', '.join(form_in.colours)}")
+
+    customer_msg_text = "✨ Customised for me: " + " | ".join(summary_parts)
+    db.add(ChatMessage(
+        conversation_id=conv.id,
+        role="customer",
+        content=customer_msg_text
+    ))
+    db.flush()
+
+    # Log search
+    db.add(Search(
+        user_id=current_user.id if current_user else None,
+        query=f"Customise: {form_in.occasion or ''} {form_in.dress_type or ''} budget {form_in.budget or ''}",
+        results_count=1
+    ))
+
+    # Match Products
+    matched_products = []
+    is_closest = False
+
+    occ_lower = (form_in.occasion or "").lower().strip()
+    type_lower = (form_in.dress_type or "").lower().strip()
+    budget_val = form_in.budget
+
+    # CASE 1: Jeans/Pant Combo (Demo B: party + jeans/pant combo -> Party Top and Party Jeans)
+    if "jeans" in type_lower or "pant" in type_lower:
+        if occ_lower == "party" or not occ_lower:
+            top = db.query(Product).filter(Product.is_active == True, Product.category_id == 2, Product.occasion.ilike("%party%")).first()
+            jeans = db.query(Product).filter(Product.is_active == True, Product.category_id == 3, Product.occasion.ilike("%party%")).first()
+            matched_products = [p for p in [top, jeans] if p]
+        else:
+            top = db.query(Product).filter(Product.is_active == True, Product.category_id == 2).first()
+            jeans = db.query(Product).filter(Product.is_active == True, Product.category_id == 3).first()
+            matched_products = [p for p in [top, jeans] if p]
+
+    # CASE 2: Wedding Gown or Gown (Demo A: budget 2000 + wedding + gown -> Bridal Champagne Lace Wedding Gown)
+    elif "gown" in type_lower:
+        q = db.query(Product).filter(Product.is_active == True)
+        if occ_lower:
+            q = q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        q = q.filter(or_(Product.name.ilike("%gown%"), Product.description.ilike("%gown%"), Product.style_type.ilike("%gown%")))
+        if budget_val:
+            q = q.filter(Product.price <= budget_val)
+        matched_products = q.all()
+
+    # CASE 3: Denim
+    elif "denim" in type_lower:
+        q = db.query(Product).filter(Product.is_active == True)
+        q = q.filter(or_(Product.name.ilike("%denim%"), Product.material.ilike("%denim%"), Product.category_id.in_([1, 3])))
+        if occ_lower:
+            q = q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        if budget_val:
+            q = q.filter(Product.price <= budget_val)
+        matched_products = q.all()
+
+    # CASE 4: Kurta
+    elif "kurta" in type_lower:
+        q = db.query(Product).filter(Product.is_active == True)
+        q = q.filter(or_(Product.category_id == 4, Product.name.ilike("%kurta%")))
+        if occ_lower:
+            q = q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        if budget_val:
+            q = q.filter(Product.price <= budget_val)
+        matched_products = q.all()
+
+    # CASE 5: Salwar
+    elif "salwar" in type_lower:
+        q = db.query(Product).filter(Product.is_active == True)
+        q = q.filter(Product.name.ilike("%salwar%"))
+        if occ_lower:
+            q = q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        if budget_val:
+            q = q.filter(Product.price <= budget_val)
+        matched_products = q.all()
+
+    # CASE 6: Abaya
+    elif "abaya" in type_lower:
+        q = db.query(Product).filter(Product.is_active == True)
+        q = q.filter(Product.name.ilike("%abaya%"))
+        if occ_lower:
+            q = q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        if budget_val:
+            q = q.filter(Product.price <= budget_val)
+        matched_products = q.all()
+
+    # CASE 7: Maxi
+    elif "maxi" in type_lower:
+        q = db.query(Product).filter(Product.is_active == True)
+        q = q.filter(or_(Product.name.ilike("%maxi%"), Product.description.ilike("%maxi%"), Product.category_id == 1))
+        if occ_lower:
+            q = q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        if budget_val:
+            q = q.filter(Product.price <= budget_val)
+        matched_products = q.all()
+
+    # General fallback
+    else:
+        q = db.query(Product).filter(Product.is_active == True)
+        if occ_lower:
+            q = q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        if budget_val:
+            q = q.filter(Product.price <= budget_val)
+        matched_products = q.all()
+
+    # Filter by colours if colours specified and matches exist
+    if form_in.colours and matched_products:
+        c_lowers = [c.lower() for c in form_in.colours]
+        color_filtered = []
+        for p in matched_products:
+            has_col = False
+            for v in p.variants:
+                if any(cl in v.color.lower() for cl in c_lowers):
+                    has_col = True
+                    break
+            if has_col or any(cl in p.description.lower() or cl in p.name.lower() for cl in c_lowers):
+                color_filtered.append(p)
+        if color_filtered:
+            matched_products = color_filtered
+
+    # Budget filter check
+    if budget_val and matched_products and "jeans" not in type_lower:
+        matched_products = [p for p in matched_products if p.price <= budget_val]
+
+    # IF NO EXACT MATCHES: Find closest alternatives!
+    if not matched_products:
+        is_closest = True
+        fallback_q = db.query(Product).filter(Product.is_active == True)
+        if type_lower and type_lower != "jeans/pant combo":
+            fallback_q = fallback_q.filter(or_(Product.name.ilike(f"%{type_lower}%"), Product.description.ilike(f"%{type_lower}%")))
+        elif occ_lower:
+            fallback_q = fallback_q.filter(Product.occasion.ilike(f"%{occ_lower}%"))
+        matched_products = fallback_q.order_by(Product.rating.desc()).limit(3).all()
+        if not matched_products:
+            matched_products = db.query(Product).filter(Product.is_active == True).order_by(Product.rating.desc()).limit(3).all()
+
+    # Build assistant reply content
+    if not is_closest:
+        if "gown" in type_lower and occ_lower == "wedding":
+            reply_content = "Here is your customised match for a Bridal Wedding Gown! ✨ Perfectly fits your wedding silhouette and budget:"
+        elif "jeans" in type_lower and occ_lower == "party":
+            reply_content = "Here is your customised Party Top & Jeans Combo! 🌟 Styled together for an effortless, chic party look:"
+        else:
+            style_title = (form_in.dress_type or "outfit").title()
+            occ_title = (form_in.occasion or "your occasion").title()
+            reply_content = f"Here are your customised {style_title} recommendations for {occ_title}! ✨"
+    else:
+        reply_content = "I couldn't find an exact match for all your selected filters. However, here are our closest alternatives matching your style:"
+
+    # Save assistant message to DB
+    db.add(ChatMessage(
+        conversation_id=conv.id,
+        role="assistant",
+        content=reply_content,
+        metadata_json={
+            "product_ids": [p.id for p in matched_products],
+            "is_closest_match": is_closest,
+            "customise_form": form_in.dict()
+        }
+    ))
+    db.commit()
+
+    return CustomiseResponse(
+        role="assistant",
+        content=reply_content,
+        is_closest_match=is_closest,
+        suggested_products=[format_product_out(p) for p in matched_products],
+        styling_advice="Styling Tip: Tap 'Virtual Try-On' or 'Buy' on any outfit to proceed.",
+        conversation_id=conv.id,
+        created_at=datetime.utcnow()
+    )
 
 @router.get("/chat/history/{session_id}")
 def get_chat_history(session_id: str, db: Session = Depends(get_db)):

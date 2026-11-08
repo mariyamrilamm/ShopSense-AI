@@ -220,6 +220,22 @@ class OrderOut(BaseModel):
 class ChatMessageIn(BaseModel):
     message: str
     session_id: Optional[str] = "default-session"
+
+class CustomiseFormIn(BaseModel):
+    session_id: str
+    budget: Optional[float] = None
+    colours: Optional[List[str]] = []
+    occasion: Optional[str] = None
+    dress_type: Optional[str] = None
+
+class CustomiseResponse(BaseModel):
+    role: str = "assistant"
+    content: str
+    is_closest_match: bool = False
+    suggested_products: List[ProductOut] = []
+    styling_advice: Optional[str] = None
+    conversation_id: int
+    created_at: datetime
     conversation_id: Optional[int] = None
     context: Optional[Dict[str, Any]] = None
 

@@ -94,6 +94,11 @@ class CentralAgentOrchestrator:
                     context["category"] = "accessories"
 
         # 3. Check for specific specialized agent delegations
+        clean_text = msg_lower.strip().rstrip("!.?,")
+        is_greeting = clean_text in [
+            "hi", "hy", "hello", "hey", "heyy", "hii", "hyy", "hola",
+            "namaste", "good morning", "good evening", "good afternoon"
+        ]
         is_accessory_request = any(k in msg_lower for k in ["matching accessory", "accessories", "jewellery", "shoes to match", "bag to go with"])
         is_try_on_request = any(k in msg_lower for k in ["virtual try-on", "try this on", "try-on", "how does it look"])
         is_outfit_request = any(k in msg_lower for k in ["suggest a complete outfit", "complete outfit", "outfit combination", "style an outfit"])
@@ -112,8 +117,15 @@ class CentralAgentOrchestrator:
             content=message
         ))
 
+        # --- GREETING HANDLER (No products, no assumed budget/occasion) ---
+        if is_greeting:
+            reply_text = "Hello! Welcome to ShopSense AI 👋✨ How can I help you find your perfect outfit today?"
+            suggested_products = []
+            styling_advice = ""
+            follow_ups = ["🔥 Trending dresses", "✨ Customised for me"]
+
         # --- CAPABILITY 3: FASHION STYLING AGENT (Outfits & Accessories) ---
-        if is_accessory_request:
+        elif is_accessory_request:
             tools_called.append({
                 "tool": "search_products",
                 "parameters": {"category": "accessories", "occasion": context.get("occasion")},
