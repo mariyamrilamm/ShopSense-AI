@@ -6,7 +6,8 @@ from sqlalchemy import func
 from app.database.connection import get_db
 from app.models.models import (
     User, Order, OrderItem, Product, ProductVariant, Inventory,
-    DemandScore, PriceRecommendation, AdminAction, PurchaseOrder, PurchaseOrderItem
+    DemandScore, PriceRecommendation, AdminAction, PurchaseOrder, PurchaseOrderItem,
+    Conversation, ChatMessage
 )
 from app.schemas.schemas import (
     AdminAnalyticsOut, DemandScoreOut, RestockSuggestionOut,
@@ -317,3 +318,33 @@ def get_regional_radar(
     db: Session = Depends(get_db)
 ):
     return DemandIntelligenceService.get_regional_demand_radar(db)
+
+# ==================== CUSTOMER CHATS INSPECTOR ====================
+@router.get("/chats")
+def get_admin_chats(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    convs = db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
+    results = []
+    for c in convs:
+        msgs = [{
+            "id": m.id,
+            "role": m.role,
+            "content": m.content,
+            "tool_calls": m.tool_calls,
+            "metadata": m.metadata_json,
+            "created_at": m.created_at.strftime("%Y-%m-%d %H:%M:%S") if m.created_at else None
+        } for m in c.messages]
+        results.append({
+            "id": c.id,
+            "session_id": c.session_id,
+            "user_id": c.user_id,
+            "user_name": c.user.full_name if c.user else "Instagram Customer",
+            "user_email": c.user.email if c.user else "Anonymous Visitor",
+            "message_count": len(msgs),
+            "updated_at": c.updated_at.strftime("%Y-%m-%d %H:%M:%S") if c.updated_at else None,
+            "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S") if c.created_at else None,
+            "messages": msgs
+        })
+    return results

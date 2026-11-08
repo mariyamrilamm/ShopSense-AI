@@ -97,7 +97,8 @@ class CentralAgentOrchestrator:
         is_accessory_request = any(k in msg_lower for k in ["matching accessory", "accessories", "jewellery", "shoes to match", "bag to go with"])
         is_try_on_request = any(k in msg_lower for k in ["virtual try-on", "try this on", "try-on", "how does it look"])
         is_outfit_request = any(k in msg_lower for k in ["suggest a complete outfit", "complete outfit", "outfit combination", "style an outfit"])
-        is_trending_request = "trend" in msg_lower
+        is_customized_request = any(k in msg_lower for k in ["customised", "customized", "customise", "customize", "for me", "personalize", "style me"])
+        is_trending_request = any(k in msg_lower for k in ["trend", "trending", "trending dresses"])
 
         tools_called = []
         suggested_products = []
@@ -155,19 +156,45 @@ class CentralAgentOrchestrator:
             )
             styling_advice = "Virtual Try-On uses our neural fitting preview to show silhouette drape, proportions, and color harmony."
 
+        elif is_customized_request:
+            tools_called.append({
+                "tool": "search_products",
+                "parameters": {"personalized": True},
+                "result_summary": "Fetched curated personalized styles"
+            })
+            suggested_products = search_products(db, in_stock_only=True)[:4]
+            reply_text = (
+                "I would love to curate a look customized just for you! ✨👗\n\n"
+                "Tell me a little about your style preference:\n"
+                "• What occasion are you dressing for? (e.g. Wedding, Birthday, Party, College, Casual)\n"
+                "• What are your preferred colours or silhouettes?\n"
+                "• Do you have a budget in mind? (e.g. under ₹2,000)\n\n"
+                "Here are a few versatile silhouettes to get us started:"
+            )
+            styling_advice = "Fashion Tip: You can say 'Party dress in celestial blue under ₹2,500' or 'Festive kurta' to see immediate matches!"
+
         # --- CAPABILITY 1 & 2: SHOPPING & RECOMMENDATION AGENT ---
         else:
-            # Query backend products with current active context
-            results = search_products(
-                db=db,
-                query=None,
-                category=context.get("category"),
-                max_price=context.get("budget"),
-                color=context.get("color"),
-                occasion=context.get("occasion"),
-                trending_only=is_trending_request,
-                in_stock_only=True
-            )
+            # If trending request, search purely trending items
+            if is_trending_request:
+                results = search_products(
+                    db=db,
+                    query=None,
+                    trending_only=True,
+                    in_stock_only=True
+                )
+            else:
+                # Query backend products with current active context
+                results = search_products(
+                    db=db,
+                    query=None,
+                    category=context.get("category"),
+                    max_price=context.get("budget"),
+                    color=context.get("color"),
+                    occasion=context.get("occasion"),
+                    trending_only=False,
+                    in_stock_only=True
+                )
 
             tools_called.append({
                 "tool": "search_products",
@@ -198,15 +225,15 @@ class CentralAgentOrchestrator:
                 )
                 styling_advice = "Try relaxing the budget slightly or exploring our versatile separates."
             else:
-                suggested_products = results[:4]
-                budget_str = f" under ₹{context.get('budget'):,.0f}" if context.get("budget") else ""
-                color_str = f" in {context.get('color')}" if context.get("color") else ""
-                occ_str = f" for your {context.get('occasion')} celebration" if context.get("occasion") else ""
-
                 if is_trending_request:
-                    reply_text = "Here are our top trending fashion pieces right now! ✨ These styles are currently loved by our community for their exceptional drape and aesthetic."
-                    styling_advice = "Styling Tip: Pair these trending pieces with minimal jewellery and nude heels for a chic, contemporary aesthetic."
+                    suggested_products = results[:5]
+                    reply_text = "Here are our top 5 trending dresses and outfits right now! 🔥 Swipe through to explore each look:"
+                    styling_advice = "Styling Tip: Tap 'Virtual Try-On' or 'Buy' on any outfit to get started."
                 else:
+                    suggested_products = results[:4]
+                    budget_str = f" under ₹{context.get('budget'):,.0f}" if context.get("budget") else ""
+                    color_str = f" in {context.get('color')}" if context.get("color") else ""
+                    occ_str = f" for your {context.get('occasion')} celebration" if context.get("occasion") else ""
                     reply_text = (
                         f"Absolutely! Here are verified in-stock fashion pieces{color_str}{occ_str}{budget_str}. "
                         "Each piece has been verified directly in our live inventory."

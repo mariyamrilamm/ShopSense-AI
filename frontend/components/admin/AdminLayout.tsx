@@ -5,7 +5,7 @@ import Link from "next/navigation";
 import { usePathname } from "next/navigation";
 import { 
   LayoutDashboard, ShoppingBag, Boxes, TrendingUp, 
-  DollarSign, Bot, Calendar, ArrowLeft, Shield, Sparkles 
+  DollarSign, Bot, Calendar, ArrowLeft, Shield, Sparkles, MessageSquare 
 } from "lucide-react";
 import { useAuth } from "@/lib/authContext";
 
@@ -15,6 +15,7 @@ interface AdminLayoutProps {
 
 const NAV_ITEMS = [
   { name: "Overview Analytics", href: "/admin", icon: LayoutDashboard },
+  { name: "Customer Chats", href: "/admin/chats", icon: MessageSquare },
   { name: "Product Management", href: "/admin/products", icon: ShoppingBag },
   { name: "Live Inventory", href: "/admin/inventory", icon: Boxes },
   { name: "Demand Intelligence", href: "/admin/demand", icon: TrendingUp },
