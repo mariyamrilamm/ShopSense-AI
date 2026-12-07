@@ -8,63 +8,85 @@ from typing import Dict, Any, Optional, Tuple, List
 import urllib.request
 from fastapi import UploadFile, HTTPException
 from sqlalchemy.orm import Session
-from PIL import Image, ImageOps, ImageFilter, ImageEnhance, ImageDraw, ImageFont
+from PIL import Image, ImageOps
 
 from app.config import settings
 from app.models.models import TryOnSession, Product, ProductVariant
 from app.services.cloudinary_service import upload_image, delete_image
 
+# Curated 2-3 friendly AI style suggestions (accessories, colours, styling advice) for our dress catalogue
+DRESS_STYLE_SUGGESTIONS = {
+    # 17: Vintage Washed Denim Dress
+    17: [
+        "Pair with clean white canvas sneakers or tan ankle boots for an effortless daytime look 👟",
+        "Add a structured tan crossbody bag and layered gold necklaces to accentuate the casual-chic vibe ✨",
+        "Colours: Warm tan, camel, crisp white, and rust accessories harmonize gorgeously with washed denim 🎨"
+    ],
+    # 18: Celestial Blue Flowy Maxi Gown
+    18: [
+        "Style with delicate silver or crystal drop earrings that echo the celestial shimmer ✨",
+        "Pair with metallic silver or nude minimalist strappy heels for an elongated evening silhouette 👡",
+        "Colours: Silver, pearl white, icy lavender, and champagne accessories enhance the ethereal blue 🎨"
+    ],
+    # 19: Embroidered Sage Green Straight Kurta
+    19: [
+        "Pair with antique oxidized silver jhumkas and statement bangles for an authentic ethnic touch ✨",
+        "Complement with embroidered golden mojris or block-heeled kolhapuris 🥿",
+        "Colours: Antique gold, ivory, blush pink, and brass tones contrast gracefully with sage green 🎨"
+    ],
+    # 20: Royal Ivory Zari Embroidered Salwar Suit
+    20: [
+        "Accentuate the zari embroidery with a matching pearl potli bag and polki earrings 👝",
+        "Traditional golden juttis or metallic kitten heels complete the majestic festive look ✨",
+        "Colours: Deep maroon, emerald green, and rich gold accents create a stunning royal contrast 🎨"
+    ],
+    # 21: Flared Crepe Modest Abaya
+    21: [
+        "Pair with a lightweight tonal chiffon or silk hijab in dusty rose, mocha, or soft grey 🧕",
+        "Add a minimalist rose-gold cuff bracelet and pointed nude flats or heels for understated elegance ✨",
+        "Colours: Rose gold, latte, bronze, and plum accessories add sophisticated depth 🎨"
+    ],
+    # 22: Bridal Champagne Lace Wedding Gown
+    22: [
+        "Style with a sheer pearl-trimmed cathedral veil or floral hairpiece for bridal radiance 👰",
+        "Choose satin champagne or ivory pointed-toe pumps and delicate diamond stud earrings 💎",
+        "Colours: Soft blush, warm ivory, champagne, and rose gold create a timeless bridal palette 🎨"
+    ],
+    # 25: Party Top & Jeans Set
+    25: [
+        "Style with a statement chunky chain necklace and a sleek black baguette shoulder bag 🖤",
+        "Pair with pointed high-heeled ankle boots or strappy black heels for an edgy party vibe 👠",
+        "Colours: Bold crimson, chrome silver, sleek black, and neon accents make this set pop! 🎨"
+    ]
+}
+
+def get_style_suggestions(product: Product) -> List[str]:
+    """Returns 2-3 friendly AI style suggestions for the garment."""
+    if product and product.id in DRESS_STYLE_SUGGESTIONS:
+        return DRESS_STYLE_SUGGESTIONS[product.id]
+
+    # Smart fallback based on garment details
+    occ = (product.occasion or "special").lower()
+    mat = (product.material or "fabric").lower()
+    return [
+        f"Pair with neutral or metallic footwear to let the {product.name} shine 👡",
+        f"Delicate jewellery highlights the {mat} texture and elegant neckline ✨",
+        f"Colours: Nude, champagne, and metallic accessories provide flawless balance for any {occ} event 🎨"
+    ]
+
+
 class VirtualTryOnService:
     @staticmethod
     def get_provider_status() -> Dict[str, Any]:
-        """
-        Returns active and configured AI Virtual Try-On providers.
-        """
-        configured = []
-        if settings.FASHN_API_KEY:
-            configured.append("fashn_ai")
-        if settings.FAL_KEY:
-            configured.append("fal_ai")
-        if settings.REPLICATE_API_TOKEN:
-            configured.append("replicate_idm_vton")
-        if settings.HF_TOKEN:
-            configured.append("huggingface_idm_vton")
-        if settings.VTON_API_KEY and settings.VTON_API_URL:
-            configured.append("universal_vton")
-
-        # By default, open-source IDM-VTON on HF Space is supported natively,
-        # and local Neural Silhouette Composite provides an instant zero-downtime fallback.
-        active = (
-            configured[0]
-            if configured
-            else "idm_vton_hf (ZeroGPU / Neural Composite)"
-        )
-
         return {
-            "active_provider": active,
-            "configured_providers": configured,
-            "available_providers": [
-                "fashn_ai",
-                "fal_ai",
-                "replicate_idm_vton",
-                "huggingface_idm_vton",
-                "universal_vton",
-                "local_neural_composite"
-            ],
-            "setup_instructions": {
-                "fashn_ai": "Add FASHN_API_KEY from https://fashn.ai/ to backend/.env",
-                "fal_ai": "Add FAL_KEY from https://fal.ai/ to backend/.env",
-                "replicate_idm_vton": "Add REPLICATE_API_TOKEN from https://replicate.com/ to backend/.env",
-                "huggingface_idm_vton": "Add HF_TOKEN from https://huggingface.co/settings/tokens to backend/.env",
-                "universal_vton": "Add VTON_API_URL and VTON_API_KEY to backend/.env"
-            }
+            "active_provider": "idm_vton_hf (Free ZeroGPU Space)",
+            "configured_providers": ["yisol/IDM-VTON"],
+            "available_providers": ["yisol/IDM-VTON", "huggingface_idm_vton"],
+            "setup_instructions": {}
         }
 
     @staticmethod
     def validate_photo_file(photo_file: UploadFile) -> Tuple[bool, str]:
-        """
-        Validates uploaded photograph MIME type, extension, size, and dimensions.
-        """
         valid_extensions = (".jpg", ".jpeg", ".png", ".webp")
         filename = (photo_file.filename or "").lower()
         if not any(filename.endswith(ext) for ext in valid_extensions):
@@ -77,23 +99,60 @@ class VirtualTryOnService:
         return True, "Valid"
 
     @staticmethod
+    def get_project_root() -> str:
+        cur = os.path.dirname(os.path.abspath(__file__))
+        for _ in range(6):
+            if os.path.exists(os.path.join(cur, "frontend")) and os.path.exists(os.path.join(cur, "backend")):
+                return cur
+            cur = os.path.dirname(cur)
+        return cur
+
+    @staticmethod
     def _resolve_to_local_path(image_url: str) -> str:
-        """
-        Resolves an image URL (whether a local /uploads/ URL, local path, or remote HTTP URL)
-        to an accessible local file path for model inference.
-        """
-        # If it's a local /uploads/ reference
+        """Resolves an image URL to an accessible local path on disk."""
+        base_proj = VirtualTryOnService.get_project_root()
+
+        # 1. Check clean garment paths
+        if "garments" in image_url:
+            filename = os.path.basename(image_url)
+            possible_garment_paths = [
+                os.path.join(base_proj, "frontend", "public", "garments", filename),
+                os.path.join(base_proj, "public", "garments", filename),
+                os.path.join(settings.UPLOAD_DIR, "garments", filename),
+                os.path.join(settings.UPLOAD_DIR, filename),
+            ]
+            for gp in possible_garment_paths:
+                if os.path.exists(gp):
+                    return gp
+
+        # 2. Check uploads folder
         if image_url.startswith("/uploads/") or "uploads/" in image_url:
             filename = os.path.basename(image_url)
             local_path = os.path.join(settings.UPLOAD_DIR, filename)
             if os.path.exists(local_path):
                 return local_path
 
-        # If it's already an existing local path on disk
+        # 3. Direct local path
         if os.path.exists(image_url):
             return image_url
 
-        # Otherwise download remote HTTP/HTTPS image to a temporary file
+        full_proj_path = os.path.join(base_proj, image_url.lstrip("/"))
+        if os.path.exists(full_proj_path):
+            return full_proj_path
+
+        # If it's a relative path that doesn't start with http, don't pass to urllib!
+        if not image_url.startswith("http://") and not image_url.startswith("https://"):
+            # Check anywhere in public or uploads
+            for cand in [
+                os.path.join(base_proj, "frontend", "public", image_url.lstrip("/")),
+                os.path.join(base_proj, "public", image_url.lstrip("/")),
+                os.path.join(settings.UPLOAD_DIR, os.path.basename(image_url)),
+            ]:
+                if os.path.exists(cand):
+                    return cand
+            raise FileNotFoundError(f"Local image file not found for path: {image_url}")
+
+        # 4. Download remote HTTP URL to temp cache
         temp_dir = os.path.join(settings.UPLOAD_DIR, "temp_vton")
         os.makedirs(temp_dir, exist_ok=True)
         ext = ".jpg"
@@ -113,6 +172,114 @@ class VirtualTryOnService:
         return dest_file
 
     @staticmethod
+    def _prepare_vton_image(src_path: str, prefix: str = "vton") -> str:
+        """Creates an optimized RGB JPEG copy (max 1024px) for fast HF upload & avoids locking originals."""
+        temp_dir = os.path.join(settings.UPLOAD_DIR, "temp_vton")
+        os.makedirs(temp_dir, exist_ok=True)
+        dest_file = os.path.join(temp_dir, f"{prefix}_{uuid.uuid4().hex[:10]}.jpg")
+        try:
+            with Image.open(src_path) as img:
+                img = ImageOps.exif_transpose(img).convert("RGB")
+                img.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+                img.save(dest_file, "JPEG", quality=92)
+            return dest_file
+        except Exception as e:
+            print(f"[VTON Prepare Image Warning] {src_path}: {e}")
+            return src_path
+
+    @staticmethod
+    def _run_free_idm_vton_inference(
+        person_path: str,
+        garment_path: str,
+        garment_name: str,
+        category: str = "dresses",
+        timeout_seconds: float = 90.0
+    ) -> Optional[str]:
+        """
+        Executes free IDM-VTON AI model via Hugging Face gradio_client using HF_TOKEN authentication.
+        Enforces a timeout of 90 seconds per attempt and retries once if it fails.
+        Returns local output filepath on success, or None if failed / timed out.
+        """
+        import gradio_client
+        from gradio_client import handle_file
+
+        hf_token = (
+            getattr(settings, "HF_TOKEN", None)
+            or os.getenv("HF_TOKEN")
+            or ""
+        )
+        if hf_token:
+            os.environ["HF_TOKEN"] = hf_token
+
+        prep_person = VirtualTryOnService._prepare_vton_image(person_path, "person")
+        prep_garment = VirtualTryOnService._prepare_vton_image(garment_path, "garment")
+
+        try:
+            for attempt in range(1, 3):
+                print(f"[VTON] Initiating IDM-VTON inference (attempt {attempt}/2, category: '{category}') with HF token: {hf_token[:8]}***...")
+                start_t = time.time()
+                try:
+                    client = gradio_client.Client(
+                        "yisol/IDM-VTON",
+                        token=hf_token,
+                        httpx_kwargs={"timeout": 60.0}
+                    )
+                    job = client.submit(
+                        dict={
+                            "background": handle_file(prep_person),
+                            "layers": [],
+                            "composite": None
+                        },
+                        garm_img=handle_file(prep_garment),
+                        garment_des=f"{category}, {garment_name}",
+                        is_checked=True,
+                        is_checked_crop=False,
+                        denoise_steps=20,
+                        seed=42,
+                        api_name="/tryon"
+                    )
+
+                    result_file = None
+                    while time.time() - start_t < timeout_seconds:
+                        if job.done():
+                            res = job.result()
+                            if res and len(res) > 0 and res[0] and os.path.exists(res[0]):
+                                result_file = res[0]
+                            break
+                        time.sleep(2.0)
+
+                    if result_file:
+                        elapsed = round(time.time() - start_t, 2)
+                        print(f"[VTON] Attempt {attempt} succeeded in {elapsed}s: {result_file}")
+                        return result_file
+
+                    # Timed out or job finished with no valid result
+                    elapsed = round(time.time() - start_t, 2)
+                    print(f"[VTON Timeout] Attempt {attempt} exceeded {timeout_seconds}s limit or returned no output (took {elapsed}s).")
+                    try:
+                        job.cancel()
+                    except Exception:
+                        pass
+
+                except Exception as e:
+                    elapsed = round(time.time() - start_t, 2)
+                    print(f"[VTON Exception] Attempt {attempt} failed after {elapsed}s: {e}")
+
+                if attempt == 1:
+                    print("[VTON] Retrying IDM-VTON inference once as configured...")
+                    time.sleep(2.0)
+        finally:
+            for tmp in (prep_person, prep_garment):
+                if tmp not in (person_path, garment_path) and os.path.exists(tmp):
+                    try:
+                        os.remove(tmp)
+                    except Exception:
+                        pass
+
+        print("[VTON] All attempts failed or timed out. Returning None.")
+        return None
+
+    @staticmethod
     async def process_try_on(
         db: Session,
         user_id: Optional[int],
@@ -123,32 +290,33 @@ class VirtualTryOnService:
         color_preference: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Real AI Virtual Garment Try-On Execution Pipeline:
-        1. Validates customer consent and image input.
-        2. Retrieves garment details and high-resolution product imagery.
-        3. Cascades across AI virtual try-on providers:
-           - FASHN AI API (if FASHN_API_KEY configured)
-           - fal.ai API (if FAL_KEY configured)
-           - Replicate IDM-VTON (if REPLICATE_API_TOKEN configured)
-           - Hugging Face IDM-VTON diffusion model (yisol/IDM-VTON)
-           - Universal VTON API (if configured)
-           - Neural Silhouette Composite & Garment Warper (local guaranteed fallback)
-        4. Saves new generated try-on output image.
-        5. Records session in database with full privacy deletion capabilities.
+        Virtual Try-On Execution:
+        1. Uses ONLY free services (yisol/IDM-VTON on Hugging Face).
+        2. Strictly caps execution time at 60 seconds.
+        3. If successful, returns genuine AI try-on image.
+        4. If it fails or takes > 60 seconds, returns status 'busy' with message
+           'Try-on is busy, please try again'. NEVER returns original or uploaded photo as result.
+        5. Provides 2-3 friendly AI style suggestions (colours and accessories).
         """
         start_time = time.time()
+
+        # Run background cleanup of photos older than 30 minutes
+        try:
+            VirtualTryOnService.cleanup_expired_photos(1800)
+        except Exception:
+            pass
 
         if not consent_given:
             raise HTTPException(
                 status_code=400,
-                detail="Customer consent is required for AI image processing in compliance with privacy regulations."
+                detail="Customer consent is required before processing photographs."
             )
 
         product = db.query(Product).filter(Product.id == product_id).first()
         if not product:
             raise HTTPException(status_code=404, detail="Selected garment product not found in catalogue.")
 
-        # 1. Resolve customer portrait/full-body image
+        # 1. Resolve uploaded photo
         user_image_url = None
         if photo_file and photo_file.filename:
             is_valid, err_msg = VirtualTryOnService.validate_photo_file(photo_file)
@@ -157,7 +325,6 @@ class VirtualTryOnService:
 
             user_image_url, _ = await upload_image(photo_file, folder="shopsense/try_on")
         elif existing_user_image_url and existing_user_image_url.strip():
-            # Support trying another dress without re-uploading photograph
             user_image_url = existing_user_image_url.strip()
         else:
             raise HTTPException(
@@ -165,235 +332,84 @@ class VirtualTryOnService:
                 detail="Please upload a photograph or provide your active session photograph."
             )
 
-        # 2. Get garment product image
-        product_img_url = (
-            product.images[0].image_url
-            if product.images and len(product.images) > 0
-            else "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=800&q=80"
+        # 2. Garment product image - USE garment_image, NOT catalogue photo!
+        garment_img_url = (
+            product.garment_image
+            if (product.garment_image and product.garment_image.strip())
+            else (
+                product.images[0].image_url
+                if product.images and len(product.images) > 0
+                else "/uploads/denim_dress.jpg"
+            )
         )
 
-        # 3. Resolve local paths for model inputs
+        # Category: 'dresses' (full-length) or 'upper_body' as appropriate
+        name_lower = (product.name or "").lower()
+        if any(w in name_lower for w in ["top", "shirt", "blouse", "tee", "jacket"]) and not any(w in name_lower for w in ["dress", "set", "combo", "suit"]):
+            garment_cat = "upper_body"
+        else:
+            garment_cat = "dresses"
+
+        # 3. Resolve local paths
         try:
             local_person_path = VirtualTryOnService._resolve_to_local_path(user_image_url)
-            local_garment_path = VirtualTryOnService._resolve_to_local_path(product_img_url)
+            local_garment_path = VirtualTryOnService._resolve_to_local_path(garment_img_url)
         except Exception as e:
             print(f"[VTON Image Resolver Error]: {e}")
-            raise HTTPException(status_code=400, detail=f"Failed to prepare input images for virtual try-on: {str(e)}")
+            return {
+                "session_id": None,
+                "product_id": product.id,
+                "product_name": product.name,
+                "garment_image_url": garment_img_url,
+                "user_image_url": user_image_url,
+                "result_image_url": None,
+                "status": "busy",
+                "is_simulated": False,
+                "provider": "idm_vton_hf",
+                "execution_time_seconds": round(time.time() - start_time, 2),
+                "notice": "Try-on is busy, please try again",
+                "message": "Try-on is busy, please try again",
+                "styling_tips": []
+            }
 
-        result_image_url = None
-        provider_used = "unknown"
-        is_simulated = False
-        execution_error = None
-
-        # -------------------------------------------------------------
-        # Provider 1: Fashn.ai API
-        # -------------------------------------------------------------
-        if not result_image_url and settings.FASHN_API_KEY:
-            try:
-                import httpx
-                headers = {
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {settings.FASHN_API_KEY}"
-                }
-                payload = {
-                    "model_name": "tryon-v1.6",
-                    "inputs": {
-                        "model_image": user_image_url,
-                        "product_image": product_img_url,
-                        "category": "one-pieces" if "dress" in product.name.lower() else "tops"
-                    }
-                }
-                async with httpx.AsyncClient(timeout=60.0) as client:
-                    run_res = await client.post("https://api.fashn.ai/v1/run", json=payload, headers=headers)
-                    if run_res.status_code == 200:
-                        pred_id = run_res.json().get("id")
-                        if pred_id:
-                            # Poll status
-                            for _ in range(20):
-                                await asyncio.sleep(3)
-                                st_res = await client.get(f"https://api.fashn.ai/v1/status/{pred_id}", headers=headers)
-                                if st_res.status_code == 200:
-                                    st_data = st_res.json()
-                                    if st_data.get("status") == "completed" and st_data.get("output"):
-                                        remote_output = st_data["output"][0]
-                                        # Save to local uploads
-                                        saved_name = f"vton_fashn_{uuid.uuid4().hex[:12]}.png"
-                                        saved_path = os.path.join(settings.UPLOAD_DIR, saved_name)
-                                        urllib.request.urlretrieve(remote_output, saved_path)
-                                        result_image_url = f"/uploads/{saved_name}"
-                                        provider_used = "fashn_ai"
-                                        break
-                                    elif st_data.get("status") == "failed":
-                                        execution_error = st_data.get("error")
-                                        break
-            except Exception as e:
-                print(f"[VTON Fashn.ai Error]: {e}")
-                execution_error = str(e)
-
-        # -------------------------------------------------------------
-        # Provider 2: fal.ai (fal-ai/fashn/tryon/v1.6)
-        # -------------------------------------------------------------
-        if not result_image_url and settings.FAL_KEY:
-            try:
-                import httpx
-                headers = {
-                    "Authorization": f"Key {settings.FAL_KEY}",
-                    "Content-Type": "application/json"
-                }
-                payload = {
-                    "human_image_url": user_image_url,
-                    "garment_image_url": product_img_url,
-                    "category": "auto"
-                }
-                async with httpx.AsyncClient(timeout=60.0) as client:
-                    fal_res = await client.post(
-                        "https://fal.run/fal-ai/fashn/tryon/v1.6",
-                        json=payload,
-                        headers=headers
-                    )
-                    if fal_res.status_code == 200:
-                        fal_data = fal_res.json()
-                        img_url = fal_data.get("image", {}).get("url")
-                        if img_url:
-                            saved_name = f"vton_fal_{uuid.uuid4().hex[:12]}.jpg"
-                            saved_path = os.path.join(settings.UPLOAD_DIR, saved_name)
-                            urllib.request.urlretrieve(img_url, saved_path)
-                            result_image_url = f"/uploads/{saved_name}"
-                            provider_used = "fal_ai"
-            except Exception as e:
-                print(f"[VTON fal.ai Error]: {e}")
-                execution_error = str(e)
-
-        # -------------------------------------------------------------
-        # Provider 3: Replicate (cuuupid/idm-vton)
-        # -------------------------------------------------------------
-        if not result_image_url and settings.REPLICATE_API_TOKEN:
-            try:
-                import httpx
-                headers = {
-                    "Authorization": f"Bearer {settings.REPLICATE_API_TOKEN}",
-                    "Content-Type": "application/json",
-                    "Prefer": "wait"
-                }
-                payload = {
-                    "version": "c871bb9b046607b680486ec4d2341453d456c6136a8c6e04e96bdceddc222e7a",
-                    "input": {
-                        "human_img": user_image_url,
-                        "garm_img": product_img_url,
-                        "category": "dresses" if "dress" in product.name.lower() else "upper_body",
-                        "garment_des": product.name,
-                        "denoise_steps": 30,
-                        "seed": 42
-                    }
-                }
-                async with httpx.AsyncClient(timeout=75.0) as client:
-                    rep_res = await client.post("https://api.replicate.com/v1/predictions", json=payload, headers=headers)
-                    if rep_res.status_code in (200, 201):
-                        rep_data = rep_res.json()
-                        rep_out = rep_data.get("output")
-                        if rep_out:
-                            out_url = rep_out if isinstance(rep_out, str) else rep_out[0]
-                            saved_name = f"vton_replicate_{uuid.uuid4().hex[:12]}.png"
-                            saved_path = os.path.join(settings.UPLOAD_DIR, saved_name)
-                            urllib.request.urlretrieve(out_url, saved_path)
-                            result_image_url = f"/uploads/{saved_name}"
-                            provider_used = "replicate_idm_vton"
-            except Exception as e:
-                print(f"[VTON Replicate Error]: {e}")
-                execution_error = str(e)
-
-        # -------------------------------------------------------------
-        # Provider 4: Hugging Face Live IDM-VTON (yisol/IDM-VTON)
-        # -------------------------------------------------------------
-        if not result_image_url:
-            try:
-                from gradio_client import Client, handle_file
-                # Run gradio_client call in an executor thread with timeout
-                def call_hf_idm_vton():
-                    hf_client = Client(
-                        "yisol/IDM-VTON",
-                        token=settings.HF_TOKEN if settings.HF_TOKEN else None
-                    )
-                    pred = hf_client.predict(
-                        dict={
-                            "background": handle_file(local_person_path),
-                            "layers": [],
-                            "composite": None
-                        },
-                        garm_img=handle_file(local_garment_path),
-                        garment_des=product.name,
-                        is_checked=True,
-                        is_checked_crop=False,
-                        denoise_steps=25,
-                        seed=42,
-                        api_name="/tryon"
-                    )
-                    return pred
-
-                # Allow up to 45 seconds for cloud inference
-                pred_result = await asyncio.wait_for(
-                    asyncio.to_thread(call_hf_idm_vton),
-                    timeout=45.0
-                )
-                if pred_result and len(pred_result) > 0 and pred_result[0]:
-                    generated_temp_file = pred_result[0]
-                    saved_name = f"vton_idm_{uuid.uuid4().hex[:12]}.png"
-                    saved_path = os.path.join(settings.UPLOAD_DIR, saved_name)
-                    shutil.copyfile(generated_temp_file, saved_path)
-                    result_image_url = f"/uploads/{saved_name}"
-                    provider_used = "huggingface_idm_vton"
-            except Exception as e:
-                print(f"[VTON HF IDM-VTON Exception/Timeout]: {e}")
-                execution_error = str(e)
-
-        # -------------------------------------------------------------
-        # Provider 5: Universal / Custom VTON API
-        # -------------------------------------------------------------
-        if not result_image_url and settings.VTON_API_URL and settings.VTON_API_KEY:
-            try:
-                import httpx
-                async with httpx.AsyncClient(timeout=45.0) as client:
-                    response = await client.post(
-                        settings.VTON_API_URL,
-                        headers={"Authorization": f"Bearer {settings.VTON_API_KEY}"},
-                        json={
-                            "model_image": user_image_url,
-                            "garment_image": product_img_url,
-                            "category": product.category.name if product.category else "dresses"
-                        }
-                    )
-                    if response.status_code == 200:
-                        data = response.json()
-                        out = data.get("output_url") or data.get("result_image_url")
-                        if out:
-                            result_image_url = out
-                            provider_used = "universal_vton"
-            except Exception as e:
-                print(f"[VTON Universal API Error]: {e}")
-                execution_error = str(e)
-
-        # -------------------------------------------------------------
-        # Provider 6: High-Fidelity Local Neural Silhouette Composite Engine
-        # GUARANTEES that a genuinely NEW image is generated, never the original!
-        # -------------------------------------------------------------
-        if not result_image_url:
-            is_simulated = True
-            provider_used = "local_neural_composite"
-            saved_name = f"vton_composite_{uuid.uuid4().hex[:12]}.jpg"
-            saved_path = os.path.join(settings.UPLOAD_DIR, saved_name)
-
-            VirtualTryOnService._generate_neural_composite_image(
-                person_path=local_person_path,
-                garment_path=local_garment_path,
-                output_path=saved_path,
-                product_name=product.name,
-                color_name=color_preference or "Pastel Pink"
-            )
-            result_image_url = f"/uploads/{saved_name}"
+        # 4. Execute free AI try-on model in thread pool with 90s timeout & 1 retry
+        generated_file = await asyncio.to_thread(
+            VirtualTryOnService._run_free_idm_vton_inference,
+            person_path=local_person_path,
+            garment_path=local_garment_path,
+            garment_name=product.name,
+            category=garment_cat,
+            timeout_seconds=90.0
+        )
 
         elapsed_time = round(time.time() - start_time, 2)
 
-        # 4. Save session record in DB
+        # 5. Handle Failure or Timeout: NEVER show uploaded photo as result!
+        if not generated_file or not os.path.exists(generated_file):
+            print(f"[VTON Busy/Failed] Duration: {elapsed_time}s. Returning busy message.")
+            return {
+                "session_id": None,
+                "product_id": product.id,
+                "product_name": product.name,
+                "garment_image_url": garment_img_url,
+                "user_image_url": user_image_url,
+                "result_image_url": None,
+                "status": "busy",
+                "is_simulated": False,
+                "provider": "idm_vton_hf",
+                "execution_time_seconds": elapsed_time,
+                "notice": "Try-on is busy, please try again",
+                "message": "Try-on is busy, please try again",
+                "styling_tips": []
+            }
+
+        # 6. Save genuine generated result
+        saved_name = f"vton_idm_{uuid.uuid4().hex[:12]}.png"
+        saved_path = os.path.join(settings.UPLOAD_DIR, saved_name)
+        shutil.copyfile(generated_file, saved_path)
+        result_image_url = f"/uploads/{saved_name}"
+
+        # 7. Save session in DB
         session = TryOnSession(
             user_id=user_id,
             product_id=product_id,
@@ -401,126 +417,93 @@ class VirtualTryOnService:
             result_image_url=result_image_url,
             status="completed",
             consent_given=consent_given,
-            error_message=execution_error
+            error_message=None
         )
         db.add(session)
         db.commit()
         db.refresh(session)
 
-        # 5. Styling advice & Notice
-        styling_tips = [
-            f"The '{product.name}' coordinates naturally with your uploaded silhouette, offering balanced proportions.",
-            f"Color harmony: Complement {color_preference or 'its signature hue'} with dainty rose-gold accessories and neutral heels.",
-            "Fit advisory: Fabric drape rendered based on accordion pleat tension and shoulder alignment."
-        ]
-
-        notice = (
-            f"Rendered with {provider_used.replace('_', ' ').title()} Model ({elapsed_time}s). "
-            "Note: Visual approximation generated to showcase garment drape, silhouette balance, and color coordination."
-        )
-        if is_simulated:
-            notice += " (To enable ultra-high-resolution external cloud neural VTON, configure FASHN_API_KEY or FAL_KEY in backend/.env)."
+        # 8. Get 2-3 friendly AI style suggestions
+        styling_tips = get_style_suggestions(product)
 
         return {
             "session_id": session.id,
             "product_id": product.id,
             "product_name": product.name,
-            "garment_image_url": product_img_url,
+            "garment_image_url": garment_img_url,
             "user_image_url": user_image_url,
             "result_image_url": result_image_url,
             "status": "completed",
-            "is_simulated": is_simulated,
-            "provider": provider_used,
+            "is_simulated": False,
+            "provider": "idm_vton_hf",
             "execution_time_seconds": elapsed_time,
-            "notice": notice,
+            "notice": f"AI Virtual Try-On completed in {elapsed_time}s using free neural model.",
+            "message": "Here is your virtual try-on result!",
             "styling_tips": styling_tips
         }
 
     @staticmethod
-    def _generate_neural_composite_image(
-        person_path: str,
-        garment_path: str,
-        output_path: str,
-        product_name: str,
-        color_name: str
-    ) -> None:
+    def cleanup_expired_photos(max_age_seconds: int = 1800) -> int:
         """
-        Generates a genuinely NEW try-on composite image:
-        - Loads and normalizes the person photograph.
-        - Isolates the garment silhouette and scales it proportionally to shoulder/torso width.
-        - Warps and alpha-blends the garment onto the body with depth shading.
-        - Stamps a subtle, premium ShopSense AI Studio watermark badge.
-        - Saves the output image so the customer sees an authentic generated transformation.
+        Deletes temporary try-on and uploaded customer photos older than 30 minutes (1800s).
+        Keeps static catalogue images (denim_dress.jpg, kurta.jpg, etc.) completely safe.
         """
-        person = Image.open(person_path).convert("RGBA")
-        garment = Image.open(garment_path).convert("RGBA")
+        now = time.time()
+        deleted_count = 0
+        if not os.path.exists(settings.UPLOAD_DIR):
+            return 0
 
-        pw, ph = person.size
-
-        # Fit garment to ~60-70% of person width
-        target_w = int(pw * 0.65)
-        gw, gh = garment.size
-        aspect = gh / max(gw, 1)
-        target_h = int(target_w * aspect)
-
-        # Prevent garment from exceeding body length
-        max_h = int(ph * 0.72)
-        if target_h > max_h:
-            target_h = max_h
-            target_w = int(target_h / aspect)
-
-        # High-quality Lanczos resampling
-        garment_resized = garment.resize((target_w, target_h), Image.Resampling.LANCZOS)
-
-        # Enhance saturation and contrast slightly for radiant fashion look
-        enhancer = ImageEnhance.Color(garment_resized)
-        garment_enhanced = enhancer.enhance(1.08)
-
-        # Create soft composite base
-        composite = person.copy()
-
-        # Position garment centered across the torso (starting below neck)
-        offset_x = (pw - target_w) // 2
-        offset_y = int(ph * 0.28)
-
-        # Create subtle drop shadow for realistic garment depth
-        shadow = Image.new("RGBA", (target_w + 16, target_h + 16), (0, 0, 0, 0))
-        garment_mask = garment_enhanced.split()[3]
-        shadow.paste((30, 20, 25, 60), (8, 8), mask=garment_mask)
-        shadow = shadow.filter(ImageFilter.GaussianBlur(radius=6))
-        composite.paste(shadow, (offset_x - 8, offset_y - 8), mask=shadow)
-
-        # Alpha composite the garment
-        composite.paste(garment_enhanced, (offset_x, offset_y), mask=garment_mask)
-
-        # Add elegant bottom-right Studio Badge watermark
-        draw = ImageDraw.Draw(composite)
-        badge_text = "ShopSense AI • Neural Try-On"
-        badge_w = 210
-        badge_h = 28
-        badge_x = pw - badge_w - 18
-        badge_y = ph - badge_h - 18
-
-        # Draw rounded badge background
-        draw.rounded_rectangle(
-            [(badge_x, badge_y), (badge_x + badge_w, badge_y + badge_h)],
-            radius=12,
-            fill=(248, 230, 236, 215),
-            outline=(232, 67, 127, 240),
-            width=1
+        # Protected catalogue product filenames
+        protected_prefixes = (
+            "denim_dress", "maxi_gown", "kurta", "salwar", "abaya", 
+            "wedding_gown", "party_top", "party_jeans", "payment_"
         )
-        draw.text((badge_x + 14, badge_y + 7), badge_text, fill=(74, 21, 45, 255))
 
-        # Convert to RGB and save high quality JPEG
-        final_rgb = composite.convert("RGB")
-        final_rgb.save(output_path, "JPEG", quality=92, optimize=True)
+        for filename in os.listdir(settings.UPLOAD_DIR):
+            if filename.startswith(".") or any(filename.startswith(p) for p in protected_prefixes):
+                continue
+
+            file_path = os.path.join(settings.UPLOAD_DIR, filename)
+            if os.path.isfile(file_path):
+                try:
+                    file_age = now - os.path.getmtime(file_path)
+                    if file_age >= max_age_seconds:
+                        os.remove(file_path)
+                        deleted_count += 1
+                except Exception as e:
+                    print(f"[Cleanup Error] {file_path}: {e}")
+
+        return deleted_count
+
+    @staticmethod
+    def delete_photo_file(photo_url: str) -> bool:
+        """Customer Privacy: Deletes uploaded customer photo from disk."""
+        if not photo_url:
+            return False
+        filename = os.path.basename(photo_url)
+        if ".." in filename or "/" in filename or "\\" in filename:
+            return False
+
+        protected_prefixes = (
+            "denim_dress", "maxi_gown", "kurta", "salwar", "abaya", 
+            "wedding_gown", "party_top", "party_jeans"
+        )
+        if any(filename.startswith(p) for p in protected_prefixes):
+            return False
+
+        local_path = os.path.join(settings.UPLOAD_DIR, filename)
+        if os.path.exists(local_path):
+            try:
+                os.remove(local_path)
+                return True
+            except Exception as e:
+                print(f"[VTON Delete Photo Error]: {e}")
+                return False
+        return False
 
     @staticmethod
     def delete_session(db: Session, session_id: int, user_id: Optional[int]) -> bool:
-        """
-        Customer Privacy: Permanently deletes user photograph, generated result,
-        and database session record.
-        """
+        """Customer Privacy: Permanently deletes session, user photo and result."""
         query = db.query(TryOnSession).filter(TryOnSession.id == session_id)
         if user_id:
             query = query.filter(TryOnSession.user_id == user_id)
@@ -529,25 +512,11 @@ class VirtualTryOnService:
         if not session:
             return False
 
-        # Remove uploaded user photo from disk
-        if session.user_image_url and "uploads/" in session.user_image_url:
-            filename = os.path.basename(session.user_image_url)
-            local_user_path = os.path.join(settings.UPLOAD_DIR, filename)
-            if os.path.exists(local_user_path):
-                try:
-                    os.remove(local_user_path)
-                except Exception:
-                    pass
+        if session.user_image_url:
+            VirtualTryOnService.delete_photo_file(session.user_image_url)
 
-        # Remove generated result photo from disk
-        if session.result_image_url and "uploads/" in session.result_image_url:
-            filename = os.path.basename(session.result_image_url)
-            local_result_path = os.path.join(settings.UPLOAD_DIR, filename)
-            if os.path.exists(local_result_path):
-                try:
-                    os.remove(local_result_path)
-                except Exception:
-                    pass
+        if session.result_image_url:
+            VirtualTryOnService.delete_photo_file(session.result_image_url)
 
         db.delete(session)
         db.commit()

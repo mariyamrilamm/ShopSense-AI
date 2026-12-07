@@ -5,7 +5,7 @@ import {
   Sparkles, Send, Minus, X, RotateCcw, 
   Lightbulb, Check, ChevronRight, Wand2, ShoppingBag, Heart 
 } from "lucide-react";
-import { fetchApi, getSessionId } from "@/lib/api";
+import { fetchApi, getSessionId, resolveMediaUrl, handleImageError } from "@/lib/api";
 import { useCart } from "@/lib/cartContext";
 import { ProductType } from "@/components/store/ProductCard";
 
@@ -333,8 +333,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             <div>
                               <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#fff0f4] mb-2">
                                 <img
-                                  src={prod.primary_image || "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=300&q=80"}
+                                  src={resolveMediaUrl(prod.primary_image)}
                                   alt={prod.name}
+                                  onError={handleImageError}
                                   className="w-full h-full object-cover"
                                 />
                                 {prod.is_trending && (

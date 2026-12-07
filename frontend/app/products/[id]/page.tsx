@@ -240,13 +240,15 @@ export default function ProductDetailPage() {
                     <span>{addedSuccess ? "Added to Bag" : "Add to Shopping Bag"}</span>
                   </button>
 
-                  <button
-                    onClick={() => router.push(`/virtual-try-on?productId=${product.id}`)}
-                    className="py-3.5 px-6 rounded-2xl text-xs font-bold uppercase tracking-wider bg-white text-brand-700 border border-brand-300 hover:bg-brand-50 transition-colors flex items-center justify-center gap-2 shadow-xs"
-                  >
-                    <Wand2 className="w-4 h-4 text-brand-500" />
-                    <span>Try In Virtual Try-On</span>
-                  </button>
+                  {Boolean(product.try_on_enabled) && (
+                    <button
+                      onClick={() => router.push(`/virtual-try-on?productId=${product.id}`)}
+                      className="py-3.5 px-6 rounded-2xl text-xs font-bold uppercase tracking-wider bg-white text-brand-700 border border-brand-300 hover:bg-brand-50 transition-colors flex items-center justify-center gap-2 shadow-xs"
+                    >
+                      <Wand2 className="w-4 h-4 text-brand-500" />
+                      <span>Try In Virtual Try-On</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Guarantees */}

@@ -10,7 +10,7 @@ import {
   Check, Sparkles, RefreshCw, ShoppingBag, Heart, ArrowRight,
   Sliders, Columns, Info, Clock, CheckCircle2, RotateCcw
 } from "lucide-react";
-import { fetchApi } from "@/lib/api";
+import { fetchApi, resolveMediaUrl, handleImageError } from "@/lib/api";
 import { ProductType } from "@/components/store/ProductCard";
 import { useCart } from "@/lib/cartContext";
 
@@ -301,8 +301,9 @@ function VirtualTryOnContent() {
                   >
                     <div className="aspect-[3/4] rounded-xl overflow-hidden bg-gray-50 mb-1.5">
                       <img
-                        src={p.primary_image || "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=200&q=80"}
+                        src={resolveMediaUrl(p.primary_image)}
                         alt={p.name}
+                        onError={handleImageError}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -707,8 +708,9 @@ function VirtualTryOnContent() {
               {/* Garment Details Summary */}
               <div className="flex items-center gap-3">
                 <img
-                  src={selectedProduct.primary_image || "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=100&q=80"}
+                  src={resolveMediaUrl(selectedProduct.primary_image)}
                   alt={selectedProduct.name}
+                  onError={handleImageError}
                   className="w-12 h-14 object-cover rounded-xl border border-[#fbdbe4] shadow-2xs"
                 />
                 <div>
@@ -746,7 +748,7 @@ function VirtualTryOnContent() {
                   <Heart className={`w-4 h-4 ${wishlisted ? "fill-current" : ""}`} />
                 </button>
 
-                {/* Add to Bag */}
+                {/* Buy Now */}
                 <button
                   type="button"
                   onClick={handleAddToCart}
@@ -757,7 +759,7 @@ function VirtualTryOnContent() {
                   }`}
                 >
                   {addedSuccess ? <Check className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
-                  <span>{addedSuccess ? "Added to Bag" : "Add to Bag"}</span>
+                  <span>{addedSuccess ? "Added to Order" : "Buy Now"}</span>
                 </button>
 
                 {/* Continue Shopping */}

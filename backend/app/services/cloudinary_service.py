@@ -74,6 +74,18 @@ async def upload_image(file: UploadFile, folder: str = "shopsense/products") -> 
     with open(destination_path, "wb") as buffer:
         buffer.write(contents)
 
+    # Also dual-write to frontend/public/uploads if it exists, so Next.js serves it directly
+    try:
+        frontend_uploads = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            "frontend", "public", "uploads"
+        )
+        if os.path.exists(frontend_uploads):
+            with open(os.path.join(frontend_uploads, unique_filename), "wb") as f_buf:
+                f_buf.write(contents)
+    except Exception as copy_err:
+        print(f"[Upload Warning] Could not mirror image to frontend public: {copy_err}")
+
     # Serve URL relative to API root
     image_url = f"/uploads/{unique_filename}"
     public_id = f"local_{unique_filename}"

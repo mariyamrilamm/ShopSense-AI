@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Heart, ShoppingBag, Star, Check } from "lucide-react";
 import { useCart } from "@/lib/cartContext";
+import { resolveMediaUrl, handleImageError } from "@/lib/api";
 
 export interface ProductType {
   id: number;
@@ -27,6 +28,8 @@ export interface ProductType {
   available_sizes: string[];
   in_stock: boolean;
   total_available_stock: number;
+  try_on_enabled?: boolean;
+  garment_image?: string;
   created_at: string;
 }
 
@@ -79,8 +82,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Image Area matching the reference */}
       <div className="relative aspect-[3/4] bg-[#fff5f8] overflow-hidden">
         <img
-          src={product.primary_image || "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=600&q=80"}
+          src={resolveMediaUrl(product.primary_image)}
           alt={product.name}
+          onError={handleImageError}
           className="w-full h-full object-cover object-top group-hover:scale-103 transition-transform duration-500"
           loading="lazy"
         />

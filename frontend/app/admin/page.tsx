@@ -4,13 +4,17 @@ import React, { useState, useEffect } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { 
   TrendingUp, ShoppingBag, DollarSign, Users, AlertTriangle, 
-  Sparkles, PackageCheck, ArrowUpRight, ArrowDownRight, RefreshCw 
+  Sparkles, PackageCheck, ArrowUpRight, RefreshCw 
 } from "lucide-react";
 import { fetchApi } from "@/lib/api";
 
 export default function AdminOverviewPage() {
   const [data, setData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [selectedPeriod, setSelectedPeriod] = useState<"7d" | "30d" | "1y" | "all">("7d");
+  const [ownerEmailInput, setOwnerEmailInput] = useState<string>("kudshiyakathooon@gmail.com");
+  const [isSavingEmail, setIsSavingEmail] = useState<boolean>(false);
+  const [emailSaveMessage, setEmailSaveMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   const loadAnalytics = async () => {
     setIsLoading(true);
@@ -18,116 +22,194 @@ export default function AdminOverviewPage() {
       const res = await fetchApi<any>("/admin/analytics");
       setData(res);
     } catch (err) {
-      console.error(err);
+      console.error("Failed to load analytics:", err);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const loadSettings = async () => {
+    try {
+      const res = await fetchApi<{ owner_contact_email: string }>("/admin/settings");
+      if (res?.owner_contact_email) {
+        setOwnerEmailInput(res.owner_contact_email);
+      }
+    } catch (err) {
+      console.error("Failed to load admin settings:", err);
+    }
+  };
+
+  const handleSaveEmail = async () => {
+    if (!ownerEmailInput.trim() || !ownerEmailInput.includes("@")) {
+      setEmailSaveMessage({ text: "Please enter a valid email address.", type: "error" });
+      return;
+    }
+    setIsSavingEmail(true);
+    setEmailSaveMessage(null);
+    try {
+      const res = await fetchApi<{ owner_contact_email: string }>("/admin/settings", {
+        method: "PUT",
+        body: JSON.stringify({ owner_contact_email: ownerEmailInput.trim() }),
+      });
+      if (res?.owner_contact_email) {
+        setOwnerEmailInput(res.owner_contact_email);
+      }
+      setEmailSaveMessage({ text: "Owner contact email updated successfully! Chatbot will now use this email.", type: "success" });
+      setTimeout(() => setEmailSaveMessage(null), 4000);
+    } catch (err: any) {
+      console.error("Failed to update settings:", err);
+      setEmailSaveMessage({ text: "Failed to update email setting. Please try again.", type: "error" });
+    } finally {
+      setIsSavingEmail(false);
+    }
+  };
+
   useEffect(() => {
     loadAnalytics();
+    loadSettings();
   }, []);
 
   if (isLoading || !data) {
     return (
       <AdminLayout>
         <div className="flex flex-col items-center justify-center py-24 space-y-3">
-          <RefreshCw className="w-8 h-8 text-brand-500 animate-spin" />
-          <span className="text-xs text-slate-500 font-medium">Aggregating store signals & neural forecasts...</span>
+          <RefreshCw className="w-8 h-8 text-emerald-600 animate-spin" />
+          <span className="text-sm text-slate-600 font-medium">Loading sales analytics & forecasts...</span>
         </div>
       </AdminLayout>
     );
   }
 
+  const currentPeriod = data?.sales_by_period?.[selectedPeriod] || {
+    label: selectedPeriod === "7d" ? "Last 7 Days" : selectedPeriod === "30d" ? "1 Month" : selectedPeriod === "1y" ? "1 Year" : "All Time",
+    sales: data?.total_sales || 0,
+    orders: data?.total_orders || 0,
+  };
+
   return (
     <AdminLayout>
       <div className="space-y-8">
         {/* Top Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
           <div>
             <h1 className="font-serif text-2xl sm:text-3xl font-bold text-slate-900">
-              Retail Intelligence Dashboard
+              Overview (Sales Analytics)
             </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              Multi-channel performance, real-time demand scoring & inventory health
+            <p className="text-sm text-slate-600 mt-1">
+              Store revenue performance, sales forecasts, demand scoring, and inventory health.
             </p>
           </div>
           <button
             onClick={loadAnalytics}
-            className="px-4 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs self-start"
+            className="px-4 py-2 bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 rounded-xl text-sm font-semibold flex items-center gap-2 shadow-2xs self-start cursor-pointer transition-colors"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-brand-500" />
-            <span>Refresh Intelligence</span>
+            <RefreshCw className="w-4 h-4 text-emerald-600" />
+            <span>Refresh Analytics</span>
           </button>
         </div>
 
+        {/* Timeframe Filter Tabs & Dropdown */}
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+            <TrendingUp className="w-4 h-4 text-emerald-600" />
+            <span>Select Sales Timeframe:</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(["7d", "30d", "1y", "all"] as const).map((periodKey) => {
+              const info = data?.sales_by_period?.[periodKey] || { label: periodKey, sales: 0, orders: 0 };
+              const isActive = selectedPeriod === periodKey;
+              return (
+                <button
+                  key={periodKey}
+                  type="button"
+                  onClick={() => setSelectedPeriod(periodKey)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                    isActive
+                      ? "bg-emerald-600 text-white shadow-xs"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  <span>{info.label}</span>
+                  <span
+                    className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
+                      isActive ? "bg-emerald-700 text-white" : "bg-white text-slate-600 border border-slate-200"
+                    }`}
+                  >
+                    ₹{info.sales?.toLocaleString("en-IN")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Top Metrics Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {/* Total Sales */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-medium">Total Store Revenue</span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <DollarSign className="w-4 h-4" />
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-sm text-slate-600">
+              <span className="font-medium">Revenue ({currentPeriod.label})</span>
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                <DollarSign className="w-5 h-5" />
               </div>
             </div>
-            <div className="font-sans text-2xl font-bold text-slate-900">
-              ₹{data.total_sales.toLocaleString("en-IN")}
+            <div className="font-sans text-3xl font-bold text-slate-900">
+              ₹{currentPeriod.sales.toLocaleString("en-IN")}
             </div>
-            <div className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1 mt-2">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>+24.8% vs last month</span>
+            <div className="text-xs text-emerald-700 font-semibold flex items-center gap-1">
+              <ArrowUpRight className="w-4 h-4" />
+              <span>Verified sales in {currentPeriod.label}</span>
             </div>
           </div>
 
           {/* Orders */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-medium">Total Orders</span>
-              <div className="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center">
-                <ShoppingBag className="w-4 h-4" />
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-sm text-slate-600">
+              <span className="font-medium">Orders ({currentPeriod.label})</span>
+              <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+                <ShoppingBag className="w-5 h-5" />
               </div>
             </div>
-            <div className="font-sans text-2xl font-bold text-slate-900">
-              {data.total_orders}
+            <div className="font-sans text-3xl font-bold text-slate-900">
+              {currentPeriod.orders}
             </div>
-            <div className="text-[11px] text-brand-600 font-semibold flex items-center gap-1 mt-2">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>96.4% fulfilment rate</span>
+            <div className="text-xs text-slate-600 font-medium">
+              Orders placed in {currentPeriod.label}
             </div>
           </div>
 
           {/* Active Products */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-medium">Catalog Products</span>
-              <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                <PackageCheck className="w-4 h-4" />
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-sm text-slate-600">
+              <span className="font-medium">Active Products</span>
+              <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
+                <PackageCheck className="w-5 h-5" />
               </div>
             </div>
-            <div className="font-sans text-2xl font-bold text-slate-900">
+            <div className="font-sans text-3xl font-bold text-slate-900">
               {data.total_products}
             </div>
-            <div className="text-[11px] text-slate-500 font-medium mt-2">
-              Across 9 Fashion Categories
+            <div className="text-xs text-slate-600 font-medium">
+              7 Active Catalogue Dresses
             </div>
           </div>
 
           {/* Stock Alerts */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-medium">Inventory Alerts</span>
-              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                <AlertTriangle className="w-4 h-4" />
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between text-sm text-slate-600">
+              <span className="font-medium">Stock Alerts</span>
+              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5" />
               </div>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="font-sans text-2xl font-bold text-amber-600">
+              <span className="font-sans text-3xl font-bold text-amber-700">
                 {data.low_stock_count}
               </span>
-              <span className="text-xs text-slate-500">Low Stock items</span>
+              <span className="text-xs text-slate-600 font-medium">Low Stock</span>
             </div>
-            <div className="text-[11px] text-red-500 font-semibold mt-2">
+            <div className="text-xs text-slate-600 font-medium">
               {data.out_of_stock_count} out-of-stock variants
             </div>
           </div>
@@ -135,62 +217,62 @@ export default function AdminOverviewPage() {
 
         {/* Charts Section: Actual Sales vs AI Predictions */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Main Chart: Actual vs Predicted */}
-          <div className="lg:col-span-8 bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          {/* Main Chart */}
+          <div className="lg:col-span-8 bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
-                <h3 className="font-serif text-base font-bold text-slate-900">
+                <h3 className="font-serif text-lg font-bold text-slate-900">
                   Actual Sales Data vs. AI Predictive Forecast
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Demonstrating model calibration across 6-month historical windows
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Monthly performance comparison across historical demand signals
                 </p>
               </div>
-              <div className="flex items-center gap-4 text-xs font-medium">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-brand-500" />
-                  <span>Actual Store Sales</span>
+              <div className="flex items-center gap-4 text-xs font-semibold text-slate-700">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-emerald-600" />
+                  <span>Actual Sales</span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-slate-300" />
-                  <span>AI Predicted Model</span>
+                  <span>AI Predicted</span>
                 </div>
               </div>
             </div>
 
             {/* Visual Bar Graph */}
-            <div className="pt-6 space-y-6">
+            <div className="pt-2 space-y-5">
               {data.sales_vs_predicted?.map((item: any) => {
                 const maxVal = 450000;
                 const actPct = Math.round((item.actual_sales / maxVal) * 100);
                 const predPct = Math.round((item.predicted_sales / maxVal) * 100);
                 return (
-                  <div key={item.month} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <div key={item.month} className="space-y-2">
+                    <div className="flex items-center justify-between text-sm font-semibold text-slate-800">
                       <span>{item.month} 2026</span>
-                      <div className="flex items-center gap-3">
-                        <span className="text-brand-600 font-bold">
+                      <div className="flex items-center gap-4 text-xs">
+                        <span className="text-emerald-700 font-bold">
                           Actual: ₹{item.actual_sales.toLocaleString("en-IN")}
                         </span>
-                        <span className="text-slate-400 font-normal">
-                          Pred: ₹{item.predicted_sales.toLocaleString("en-IN")}
+                        <span className="text-slate-500">
+                          Predicted: ₹{item.predicted_sales.toLocaleString("en-IN")}
                         </span>
-                        <span className="text-[10px] text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
+                        <span className="text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded font-bold">
                           {item.variance_percent > 0 ? `+${item.variance_percent}%` : `${item.variance_percent}%`}
                         </span>
                       </div>
                     </div>
                     {/* Double Bar */}
-                    <div className="space-y-1">
-                      <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div className="space-y-1.5">
+                      <div className="h-3.5 w-full bg-slate-100 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-gradient-to-r from-brand-500 to-brand-600 rounded-full transition-all duration-500"
+                          className="h-full bg-emerald-600 rounded-full transition-all duration-500"
                           style={{ width: `${actPct}%` }}
                         />
                       </div>
-                      <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-slate-400 rounded-full opacity-60 transition-all duration-500"
+                          className="h-full bg-slate-400 rounded-full opacity-70 transition-all duration-500"
                           style={{ width: `${predPct}%` }}
                         />
                       </div>
@@ -199,26 +281,23 @@ export default function AdminOverviewPage() {
                 );
               })}
             </div>
-            <div className="pt-2 text-[11px] text-slate-400 text-right">
-              * AI predictions generated via Scikit-Learn linear regression and search interest weights.
-            </div>
           </div>
 
-          {/* Right Column: Trending Categories & Demand */}
-          <div className="lg:col-span-4 bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-            <h3 className="font-serif text-base font-bold text-slate-900 border-b border-slate-100 pb-3">
-              Fast-Growing Categories
+          {/* Right Column: Trending Categories */}
+          <div className="lg:col-span-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
+            <h3 className="font-serif text-lg font-bold text-slate-900 border-b border-slate-100 pb-4">
+              Top Categories
             </h3>
             <div className="space-y-4">
               {data.trending_categories?.map((cat: any) => (
-                <div key={cat.category} className="space-y-1">
+                <div key={cat.category} className="space-y-1.5">
                   <div className="flex justify-between text-xs font-semibold text-slate-800">
                     <span>{cat.category}</span>
-                    <span className="text-brand-600 font-bold">{cat.growth}</span>
+                    <span className="text-emerald-700 font-bold">{cat.growth}</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     <div
-                      className="bg-brand-500 h-full rounded-full"
+                      className="bg-emerald-600 h-full rounded-full"
                       style={{ width: `${cat.share * 2}%` }}
                     />
                   </div>
@@ -227,13 +306,13 @@ export default function AdminOverviewPage() {
             </div>
 
             <div className="pt-4 border-t border-slate-100">
-              <div className="p-3 bg-brand-50 rounded-2xl border border-brand-100 text-xs text-brand-900 space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-brand-500" />
-                  <span>Unmet Demand Opportunity</span>
+              <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-100 text-xs text-emerald-950 space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-emerald-900">
+                  <Sparkles className="w-4 h-4 text-emerald-600" />
+                  <span>Unmet Demand Signal</span>
                 </div>
-                <p className="text-[11px] text-brand-700 leading-snug">
-                  Customer queries for "Baby Pink Kurtas under ₹2,000" exceeded current stock by 32 units this week.
+                <p className="text-xs text-emerald-800 leading-relaxed">
+                  High customer search demand for Midi Denim Dresses and Cotton Chanderi Kurtas this week.
                 </p>
               </div>
             </div>
@@ -241,26 +320,80 @@ export default function AdminOverviewPage() {
         </div>
 
         {/* Lower Row: Best Sellers & Slow Moving Stock Rescue */}
+        {/* Owner & Chatbot Settings Card */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="font-serif text-lg font-bold text-slate-900">
+                Owner & Chatbot Settings
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Configure the owner contact email shared by the chatbot for fallback answers and out-of-stock inquiries.
+              </p>
+            </div>
+            <span className="text-xs bg-emerald-50 text-emerald-800 font-bold px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
+              Live in Chatbot
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+            <div className="flex-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Owner Contact Email
+              </label>
+              <input
+                type="email"
+                value={ownerEmailInput}
+                onChange={(e) => setOwnerEmailInput(e.target.value)}
+                placeholder="kudshiyakathooon@gmail.com"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 bg-slate-50/50"
+              />
+            </div>
+            <div className="sm:self-end">
+              <button
+                type="button"
+                onClick={handleSaveEmail}
+                disabled={isSavingEmail}
+                className="w-full sm:w-auto px-5 py-2.5 bg-[#008069] hover:bg-[#00705b] text-white rounded-xl text-sm font-bold shadow-2xs transition-all active:scale-98 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
+              >
+                {isSavingEmail ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <span>Save Email</span>
+                )}
+              </button>
+            </div>
+          </div>
+          {emailSaveMessage && (
+            <p className={`text-xs font-semibold ${emailSaveMessage.type === "success" ? "text-emerald-700" : "text-rose-600"}`}>
+              {emailSaveMessage.text}
+            </p>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Best Sellers */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-            <h3 className="font-serif text-base font-bold text-slate-900 border-b border-slate-100 pb-3">
-              Top Best-Selling Products
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+            <h3 className="font-serif text-lg font-bold text-slate-900 border-b border-slate-100 pb-4">
+              Top Best-Selling Outfits
             </h3>
             <div className="divide-y divide-slate-100">
               {data.best_sellers?.map((prod: any) => (
-                <div key={prod.id} className="py-3 flex items-center justify-between">
+                <div key={prod.id} className="py-3.5 flex items-center justify-between">
                   <div>
-                    <h5 className="text-xs font-bold text-slate-900">{prod.name}</h5>
-                    <span className="text-[10px] text-slate-400">
-                      SKU: {prod.sku} | {prod.category}
+                    <h5 className="text-sm font-bold text-slate-900">{prod.name}</h5>
+                    <span className="text-xs text-slate-500 font-mono">
+                      SKU: {prod.sku} • {prod.category}
                     </span>
                   </div>
                   <div className="text-right">
-                    <div className="text-xs font-bold text-slate-900">
+                    <div className="text-sm font-bold text-slate-900">
                       ₹{prod.revenue.toLocaleString("en-IN")}
                     </div>
-                    <span className="text-[10px] text-emerald-600 font-medium">
+                    <span className="text-xs text-emerald-700 font-semibold">
                       {prod.units_sold} units sold
                     </span>
                   </div>
@@ -269,29 +402,29 @@ export default function AdminOverviewPage() {
             </div>
           </div>
 
-          {/* Unsold Stock Rescue (Part 9 F) */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-serif text-base font-bold text-slate-900">
-                Unsold Stock Rescue & Campaigns
+          {/* Slow Moving Stock Recommendations */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <h3 className="font-serif text-lg font-bold text-slate-900">
+                Inventory Campaign Suggestions
               </h3>
-              <span className="text-[10px] bg-brand-50 text-brand-700 font-bold px-2 py-0.5 rounded-full">
-                AI Suggestion
+              <span className="text-xs bg-slate-100 text-slate-700 font-bold px-2.5 py-0.5 rounded-full border border-slate-200">
+                Actionable
               </span>
             </div>
             <div className="space-y-3">
               {data.slow_moving?.map((item: any, idx: number) => (
-                <div key={idx} className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                  <div className="flex justify-between items-center text-xs font-bold text-slate-900">
+                <div key={idx} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                  <div className="flex justify-between items-center text-sm font-bold text-slate-900">
                     <span>{item.product_name}</span>
-                    <span className="text-amber-600 font-normal text-[11px]">
+                    <span className="text-amber-700 font-normal text-xs">
                       {item.stock_on_hand} in stock / {item.units_sold_30d} sold 30d
                     </span>
                   </div>
-                  <div className="text-[11px] text-brand-700 font-medium">
+                  <div className="text-xs text-emerald-800 font-semibold">
                     {item.suggested_bundle}
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-xs text-slate-600">
                     Recommended action: {item.recommended_action}
                   </div>
                 </div>

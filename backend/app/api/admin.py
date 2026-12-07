@@ -1,6 +1,8 @@
+import re
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.database.connection import get_db
@@ -25,8 +27,34 @@ def get_analytics(
     current_admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db)
 ):
+    now = datetime.utcnow()
+
+    # 7 days sales
+    sales_7d = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=7)
+    ).scalar() or 0.0
+    orders_7d = db.query(func.count(Order.id)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=7)
+    ).scalar() or 0
+
+    # 30 days sales (1 month)
+    sales_30d = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=30)
+    ).scalar() or 0.0
+    orders_30d = db.query(func.count(Order.id)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=30)
+    ).scalar() or 0
+
+    # 1 year sales (365 days)
+    sales_1y = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=365)
+    ).scalar() or 0.0
+    orders_1y = db.query(func.count(Order.id)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=365)
+    ).scalar() or 0
+
     total_sales = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(Order.payment_status == "paid").scalar() or 0.0
-    total_orders = db.query(func.count(Order.id)).scalar() or 0
+    total_orders = db.query(func.count(Order.id)).filter(Order.payment_status == "paid").scalar() or 0
     total_products = db.query(func.count(Product.id)).filter(Product.is_active == True).scalar() or 0
     total_customers = db.query(func.count(User.id)).filter(User.role == "customer").scalar() or 0
 
@@ -70,19 +98,42 @@ def get_analytics(
         {"day": "Sun", "sales": 89000, "orders": 40},
     ]
 
-    # Best selling products
-    best_prods = db.query(Product).order_by(Product.total_reviews.desc()).limit(5).all()
+    # Best selling products from real OrderItem records
+    best_seller_rows = db.query(
+        OrderItem.product_id,
+        func.sum(OrderItem.quantity).label("units_sold"),
+        func.sum(OrderItem.total_price).label("revenue")
+    ).join(Order, Order.id == OrderItem.order_id).filter(
+        Order.payment_status == "paid"
+    ).group_by(OrderItem.product_id).order_by(func.sum(OrderItem.quantity).desc()).limit(5).all()
+
     best_sellers = []
-    for p in best_prods:
-        best_sellers.append({
-            "id": p.id,
-            "name": p.name,
-            "sku": p.sku,
-            "category": p.category.name if p.category else "",
-            "price": p.price,
-            "units_sold": p.total_reviews * 3,
-            "revenue": round(p.price * p.total_reviews * 3, 2)
-        })
+    for row in best_seller_rows:
+        prod = db.query(Product).filter(Product.id == row.product_id).first()
+        if prod:
+            best_sellers.append({
+                "id": prod.id,
+                "name": prod.name,
+                "sku": prod.sku,
+                "category": prod.category.name if prod.category else "",
+                "price": prod.price,
+                "units_sold": int(row.units_sold),
+                "revenue": round(float(row.revenue), 2)
+            })
+
+    # Fallback to reviews if order items are empty
+    if not best_sellers:
+        best_prods = db.query(Product).order_by(Product.total_reviews.desc()).limit(5).all()
+        for p in best_prods:
+            best_sellers.append({
+                "id": p.id,
+                "name": p.name,
+                "sku": p.sku,
+                "category": p.category.name if p.category else "",
+                "price": p.price,
+                "units_sold": p.total_reviews * 3,
+                "revenue": round(p.price * p.total_reviews * 3, 2)
+            })
 
     # Slow moving products
     slow_movers = DemandIntelligenceService.get_unsold_stock_rescue(db)
@@ -96,11 +147,18 @@ def get_analytics(
         {"category": "Handbags", "growth": "+12.4%", "share": 8},
     ]
 
+    sales_by_period = {
+        "7d": {"label": "Last 7 Days", "sales": round(sales_7d, 2), "orders": orders_7d},
+        "30d": {"label": "1 Month", "sales": round(sales_30d, 2), "orders": orders_30d},
+        "1y": {"label": "1 Year", "sales": round(sales_1y, 2), "orders": orders_1y},
+        "all": {"label": "All Time", "sales": round(total_sales, 2), "orders": total_orders}
+    }
+
     return {
-        "total_sales": round(total_sales + 142000.0, 2),  # Reflects aggregate store volume
-        "total_orders": total_orders + 78,
+        "total_sales": round(total_sales, 2),
+        "total_orders": total_orders,
         "total_products": total_products,
-        "total_customers": total_customers + 142,
+        "total_customers": total_customers,
         "low_stock_count": low_stock,
         "out_of_stock_count": out_of_stock,
         "demand_opportunities_count": demand_opps,
@@ -108,7 +166,8 @@ def get_analytics(
         "sales_vs_predicted": sales_vs_pred,
         "best_sellers": best_sellers,
         "slow_moving": slow_movers[:4],
-        "trending_categories": trending_cats
+        "trending_categories": trending_cats,
+        "sales_by_period": sales_by_period
     }
 
 # ==================== DEMAND PREDICTION ENGINE ====================
@@ -125,7 +184,7 @@ def get_demand_scores(
     out = []
     for s in scores:
         p = s.product
-        if not p:
+        if not p or not p.is_active:
             continue
         out.append(DemandScoreOut(
             id=s.id,
@@ -140,9 +199,12 @@ def get_demand_scores(
             purchase_score=s.purchase_score,
             unmet_demand_score=s.unmet_demand_score,
             composite_demand_score=s.composite_demand_score,
+            score=round(s.composite_demand_score, 1),
             demand_level=s.demand_level,
             trend_direction=s.trend_direction
         ))
+    REAL_IDS = {1, 2, 3, 4, 5, 6, 7, 33}
+    out.sort(key=lambda x: (0 if x.product_id in REAL_IDS else 1, -x.composite_demand_score))
     return out
 
 # ==================== INVENTORY MANAGEMENT ====================
@@ -156,7 +218,7 @@ def get_inventory_details(
     for v in variants:
         p = v.product
         inv = v.inventory
-        if not inv:
+        if not inv or not p or not p.is_active:
             continue
         results.append({
             "variant_id": v.id,
@@ -222,17 +284,20 @@ def get_pricing_suggestions(
     out = []
     for idx, r in enumerate(recs):
         out.append(PriceSuggestionOut(
-            id=idx + 1,
+            id=r.get("id") or (idx + 1),
             product_id=r["product_id"],
             product_name=r["product_name"],
+            sku=r.get("sku"),
             current_price=r["current_price"],
             recommended_price=r["recommended_price"],
-            suggested_discount_percent=r["suggested_discount_percent"],
+            suggested_discount_percent=r.get("suggested_discount_percent", 0.0),
             reason=r["reason"],
             action_type=r["action_type"],
-            expected_margin_impact=r["expected_margin_impact"],
-            status=r["status"]
+            expected_margin_impact=r.get("expected_margin_impact", 0.0),
+            status=r.get("status", "pending")
         ))
+    REAL_IDS = {1, 2, 3, 4, 5, 6, 7, 33}
+    out.sort(key=lambda x: (0 if x.product_id in REAL_IDS else 1, x.product_id))
     return out
 
 # ==================== BUYER ADVISOR ====================
@@ -257,7 +322,7 @@ def approve_admin_action(
 ):
     """
     Part 8 D & Part 9 C/D:
-    Restocking and price changes require explicit admin approval.
+    Restocking and price changes require explicit admin approval or rejection.
     Logs to admin_actions audit log.
     """
     if approval.action_type == "RESTOCK_APPROVED":
@@ -287,10 +352,26 @@ def approve_admin_action(
             raise HTTPException(status_code=404, detail="Product not found")
 
         old_price = prod.price
-        new_price = approval.custom_value if approval.custom_value else prod.price
+        new_price = float(approval.custom_value) if approval.custom_value is not None else prod.price
         prod.price = new_price
         if prod.original_price > 0:
             prod.discount_percent = round((prod.original_price - new_price) / prod.original_price * 100, 1)
+
+        # Update recommendation in PriceRecommendation table
+        from app.models.models import PriceRecommendation
+        rec = db.query(PriceRecommendation).filter(
+            PriceRecommendation.product_id == prod.id
+        ).order_by(PriceRecommendation.id.desc()).first()
+        if rec:
+            rec.status = "approved"
+            rec.current_price = new_price
+            rec.recommended_price = new_price
+            rec.action_type = "UNCHANGED"
+            rec.reason = f"Price approved at ₹{new_price:,.0f}."
+
+        # Clear AI orchestrator cache so chatbot uses new price immediately!
+        from app.agents.orchestrator import _CACHE
+        _CACHE.clear()
 
         db.add(AdminAction(
             admin_id=current_admin.id,
@@ -300,7 +381,33 @@ def approve_admin_action(
             details={"old_price": old_price, "new_price": new_price, "notes": approval.notes}
         ))
         db.commit()
-        return {"message": f"Price for '{prod.name}' updated from ₹{old_price} to ₹{new_price}."}
+        return {"message": f"Price for '{prod.name}' updated from ₹{old_price:,.0f} to ₹{new_price:,.0f}. Customer chat now reflects this price."}
+
+    elif approval.action_type == "PRICE_REJECTED":
+        prod = db.query(Product).filter(Product.id == approval.target_id).first()
+        if not prod:
+            raise HTTPException(status_code=404, detail="Product not found")
+
+        # Update recommendation in PriceRecommendation table
+        from app.models.models import PriceRecommendation
+        rec = db.query(PriceRecommendation).filter(
+            PriceRecommendation.product_id == prod.id
+        ).order_by(PriceRecommendation.id.desc()).first()
+        if rec:
+            rec.status = "rejected"
+            rec.recommended_price = prod.price
+            rec.action_type = "UNCHANGED"
+            rec.reason = f"Price recommendation rejected. Old price maintained at ₹{prod.price:,.0f}."
+
+        db.add(AdminAction(
+            admin_id=current_admin.id,
+            action_type="PRICE_REJECTED",
+            target_entity="product",
+            target_id=prod.id,
+            details={"current_price": prod.price, "notes": approval.notes}
+        ))
+        db.commit()
+        return {"message": f"Price recommendation for '{prod.name}' rejected. Current price kept at ₹{prod.price:,.0f}."}
 
     raise HTTPException(status_code=400, detail="Invalid action type")
 
@@ -328,23 +435,97 @@ def get_admin_chats(
     convs = db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
     results = []
     for c in convs:
+        if c.session_id and c.session_id.startswith("test-"):
+            continue
+
         msgs = [{
             "id": m.id,
             "role": m.role,
             "content": m.content,
             "tool_calls": m.tool_calls,
             "metadata": m.metadata_json,
-            "created_at": m.created_at.strftime("%Y-%m-%d %H:%M:%S") if m.created_at else None
+            "path": (m.metadata_json or {}).get("path") if (m.metadata_json and "path" in m.metadata_json) else ("rules" if m.role != "customer" else None),
+            "created_at": m.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if m.created_at else None
         } for m in c.messages]
+
+        if len(msgs) == 0:
+            continue
+
+        # Determine customer name or phone if provided
+        customer_display = "Customer"
+        context_data = c.context_data or {}
+        name = context_data.get("customer_name") or context_data.get("name")
+        phone = context_data.get("customer_phone") or context_data.get("phone")
+
+        user_phone = getattr(c.user, "phone", None) if c.user else None
+        if c.user and c.user.full_name:
+            customer_display = c.user.full_name
+            if user_phone:
+                customer_display += f" ({user_phone})"
+        elif name and phone:
+            customer_display = f"{name} ({phone})"
+        elif name:
+            customer_display = name
+        elif phone:
+            customer_display = f"Customer ({phone})"
+        else:
+            for m in c.messages:
+                if m.role == "customer":
+                    phone_match = re.search(r'\b([6-9]\d{9})\b', m.content or "")
+                    if phone_match:
+                        customer_display = f"Customer ({phone_match.group(1)})"
+                        break
+
+        # Check conversation replies for path
+        has_ai = any(m.get("path") == "ai" for m in msgs)
+        has_rules = any(m.get("path") == "rules" for m in msgs)
+        summary_path = "ai" if has_ai else ("rules" if has_rules else None)
+
         results.append({
             "id": c.id,
             "session_id": c.session_id,
             "user_id": c.user_id,
-            "user_name": c.user.full_name if c.user else "Instagram Customer",
-            "user_email": c.user.email if c.user else "Anonymous Visitor",
+            "user_name": customer_display,
+            "user_email": c.user.email if c.user else None,
             "message_count": len(msgs),
-            "updated_at": c.updated_at.strftime("%Y-%m-%d %H:%M:%S") if c.updated_at else None,
-            "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S") if c.created_at else None,
+            "summary_path": summary_path,
+            "date": c.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.updated_at else (c.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.created_at else None),
+            "updated_at": c.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.updated_at else None,
+            "created_at": c.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.created_at else None,
             "messages": msgs
         })
     return results
+
+
+# ==================== ADMIN APP SETTINGS ====================
+class SettingsUpdateIn(BaseModel):
+    owner_contact_email: Optional[str] = None
+
+@router.get("/settings")
+def get_admin_settings(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    from app.services.settings_service import get_setting
+    return {
+        "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com")
+    }
+
+@router.put("/settings")
+def update_admin_settings(
+    settings_in: SettingsUpdateIn,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    from app.services.settings_service import get_setting, set_setting
+    from app.agents.orchestrator import _CACHE
+    if settings_in.owner_contact_email is not None:
+        email = settings_in.owner_contact_email.strip()
+        if not email or "@" not in email:
+            raise HTTPException(status_code=400, detail="Invalid email address.")
+        set_setting(db, "owner_contact_email", email)
+        _CACHE.clear()
+    return {
+        "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com")
+    }
+

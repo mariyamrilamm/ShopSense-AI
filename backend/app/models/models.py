@@ -99,6 +99,11 @@ class Product(Base):
     occasion = Column(String(100), default="Casual")  # Casual, Birthday, Wedding, Festival, Party, College, Work
     style_type = Column(String(100), default="Modern")  # Modern, Ethnic, Minimal, Chic, Festive
     material = Column(String(100), default="Cotton")
+    length = Column(String(100), default="Midi (44 inches)")
+    sleeves = Column(String(100), default="Full sleeves")
+    includes = Column(String(200), default="Dress only")
+    try_on_enabled = Column(Boolean, default=False)
+    garment_image = Column(String(500), nullable=True)
     rating = Column(Float, default=4.8)
     total_reviews = Column(Integer, default=12)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
@@ -293,13 +298,18 @@ class Order(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     order_number = Column(String(100), unique=True, nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     total_amount = Column(Float, nullable=False)
     discount_amount = Column(Float, default=0.0)
-    status = Column(String(50), default="pending")  # pending, processing, shipped, delivered, cancelled
+    status = Column(String(50), default="pending")  # Placed (COD), Payment pending verification, Verified, Payment rejected
     shipping_address = Column(JSON, nullable=True)
-    payment_status = Column(String(50), default="paid")  # pending, paid, refunded
+    payment_status = Column(String(50), default="pending")  # pending, paid, refunded
+    payment_method = Column(String(50), default="cod")  # cod, upi
+    payment_screenshot = Column(String(500), nullable=True)  # file path for UPI screenshot
+    customer_name = Column(String(200), nullable=True)
+    customer_phone = Column(String(20), nullable=True)
+    chat_session_id = Column(String(100), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="orders")
@@ -493,3 +503,13 @@ class AdminAction(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     admin = relationship("User", back_populates="admin_actions")
+
+
+# 29. app_settings (Configurable Platform Settings)
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    key = Column(String(100), primary_key=True, index=True)
+    value = Column(Text, nullable=False)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+

@@ -14,7 +14,7 @@ from app.schemas.schemas import (
     ChatMessageIn, ChatMessageOut, ConversationOut,
     CartOut, CartItemAdd, CartItemOut, OrderCreate, OrderOut,
     OutfitRequest, OutfitRecommendationOut, OutfitItemOut, ProductOut,
-    CustomiseFormIn, CustomiseResponse
+    CustomiseFormIn, CustomiseResponse, ImageSearchIn
 )
 from app.services.auth_service import get_optional_current_user, get_current_user
 from app.agents.orchestrator import CentralAgentOrchestrator
@@ -46,6 +46,28 @@ def chat_message(
         user=current_user
     )
     return response
+
+@router.post("/chat/image-search", response_model=ChatMessageOut)
+def chat_image_search(
+    request: ImageSearchIn,
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    db: Session = Depends(get_db)
+):
+    session_id = request.session_id or "default-session"
+    return CentralAgentOrchestrator.handle_image_search(
+        db=db,
+        image_data=request.image_data,
+        session_id=session_id,
+        user=current_user
+    )
+
+@router.get("/settings/public")
+def get_public_settings(db: Session = Depends(get_db)):
+    from app.services.settings_service import get_setting
+    return {
+        "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com")
+    }
+
 
 @router.post("/chat/customise", response_model=CustomiseResponse)
 def chat_customise(
@@ -98,16 +120,12 @@ def chat_customise(
     type_lower = (form_in.dress_type or "").lower().strip()
     budget_val = form_in.budget
 
-    # CASE 1: Jeans/Pant Combo (Demo B: party + jeans/pant combo -> Party Top and Party Jeans)
-    if "jeans" in type_lower or "pant" in type_lower:
-        if occ_lower == "party" or not occ_lower:
-            top = db.query(Product).filter(Product.is_active == True, Product.category_id == 2, Product.occasion.ilike("%party%")).first()
-            jeans = db.query(Product).filter(Product.is_active == True, Product.category_id == 3, Product.occasion.ilike("%party%")).first()
-            matched_products = [p for p in [top, jeans] if p]
-        else:
-            top = db.query(Product).filter(Product.is_active == True, Product.category_id == 2).first()
-            jeans = db.query(Product).filter(Product.is_active == True, Product.category_id == 3).first()
-            matched_products = [p for p in [top, jeans] if p]
+    # CASE 1: Jeans/Pant Combo (Demo B: party + jeans/pant combo -> Party Top & Jeans Set)
+    if "jeans" in type_lower or "pant" in type_lower or "combo" in type_lower:
+        party_set = db.query(Product).filter(Product.is_active == True, Product.sku == "SET-PARTY-025").first()
+        if not party_set:
+            party_set = db.query(Product).filter(Product.is_active == True, Product.name.ilike("%Party Top & Jeans%")).first()
+        matched_products = [party_set] if party_set else []
 
     # CASE 2: Wedding Gown or Gown (Demo A: budget 2000 + wedding + gown -> Bridal Champagne Lace Wedding Gown)
     elif "gown" in type_lower:
@@ -253,13 +271,24 @@ def get_chat_history(session_id: str, db: Session = Depends(get_db)):
 
     formatted = []
     for m in conv.messages:
+        meta = m.metadata_json or {}
+        suggested_prods = []
+        pids = meta.get("product_ids") if isinstance(meta, dict) else None
+        if pids and isinstance(pids, list):
+            prod_map = {
+                p.id: p
+                for p in db.query(Product).filter(Product.id.in_(pids), Product.is_active == True).all()
+            }
+            suggested_prods = [format_product_out(prod_map[pid]) for pid in pids if pid in prod_map]
+
         formatted.append({
             "id": m.id,
             "role": m.role,
             "content": m.content,
             "tool_calls": m.tool_calls,
             "metadata": m.metadata_json,
-            "created_at": m.created_at
+            "suggested_products": suggested_prods,
+            "created_at": m.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if m.created_at else None
         })
     return {"session_id": session_id, "conversation_id": conv.id, "messages": formatted}
 
