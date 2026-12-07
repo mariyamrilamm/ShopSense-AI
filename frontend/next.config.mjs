@@ -17,18 +17,28 @@ const nextConfig = {
       {
         protocol: 'http',
         hostname: '127.0.0.1',
+      },
+      {
+        protocol: 'https',
+        hostname: 'shopsense-ai-backend-pgtd.onrender.com',
       }
     ],
   },
   async rewrites() {
+    const backendUrl = (
+      process.env.BACKEND_URL ||
+      (process.env.VERCEL
+        ? 'https://shopsense-ai-backend-pgtd.onrender.com'
+        : 'http://127.0.0.1:8000')
+    ).replace(/\/$/, '');
     return [
       {
         source: '/uploads/:path*',
-        destination: 'http://127.0.0.1:8000/uploads/:path*',
+        destination: `${backendUrl}/uploads/:path*`,
       },
       {
         source: '/api-proxy/:path*',
-        destination: 'http://127.0.0.1:8000/:path*',
+        destination: `${backendUrl}/:path*`,
       },
     ];
   },
