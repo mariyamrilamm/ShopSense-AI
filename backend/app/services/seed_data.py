@@ -7,11 +7,15 @@ from app.models.models import (
     Wishlist, Cart, CartItem, CustomerPreference
 )
 from app.services.auth_service import hash_password
+from app.services.auth_service import verify_password
+from app.config import settings
 
 def seed_database(db: Session):
-    # Check if already seeded
     existing_user = db.query(User).filter(User.email == "admin@shopsense.ai").first()
     if existing_user:
+        if not verify_password(settings.ADMIN_PASSWORD, existing_user.hashed_password):
+            existing_user.hashed_password = hash_password(settings.ADMIN_PASSWORD)
+            db.commit()
         return
 
     print("[Seed] Seeding database with initial data...")
@@ -19,7 +23,7 @@ def seed_database(db: Session):
     # 1. Users & Customers
     admin_user = User(
         email="admin@shopsense.ai",
-        hashed_password=hash_password("Admin@ShopSense2026"),
+        hashed_password=hash_password(settings.ADMIN_PASSWORD),
         full_name="Retail Manager",
         role="admin",
         is_active=True

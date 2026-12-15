@@ -120,21 +120,14 @@ export const setAuthToken = (token: string) => {
   }
 };
 
-export const getAdminPassword = (): string | null => {
-  if (typeof window === "undefined") return null;
-  return sessionStorage.getItem("shopsense_admin_password");
-};
-
-export const setAdminPassword = (password: string) => {
+export const setAdminAuthenticated = () => {
   if (typeof window !== "undefined") {
-    sessionStorage.setItem("shopsense_admin_password", password);
     sessionStorage.setItem("shopsense_admin_authenticated", "true");
   }
 };
 
-export const clearAdminPassword = () => {
+export const clearAdminAuthenticated = () => {
   if (typeof window !== "undefined") {
-    sessionStorage.removeItem("shopsense_admin_password");
     sessionStorage.removeItem("shopsense_admin_authenticated");
   }
 };
@@ -166,7 +159,6 @@ export const setStoredUser = (user: any) => {
 export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getAuthToken();
   const customerToken = getCustomerToken();
-  const adminPassword = getAdminPassword();
   const sessionId = getSessionId();
 
   const headers: Record<string, string> = {
@@ -174,10 +166,6 @@ export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): 
     "X-Guest-Id": getGuestId(),
     ...(options.headers as Record<string, string> || {}),
   };
-
-  if (adminPassword) {
-    headers["X-Admin-Password"] = adminPassword;
-  }
 
   if (customerToken) {
     headers["X-Customer-Token"] = customerToken;

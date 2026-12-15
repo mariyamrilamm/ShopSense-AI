@@ -1,8 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.config import settings
 
 client = TestClient(app)
+
+@pytest.fixture(scope="module", autouse=True)
+def start_application():
+    with TestClient(app):
+        yield
 
 def test_root():
     response = client.get("/")
@@ -37,7 +43,7 @@ def test_chat_message():
 def test_admin_login():
     response = client.post("/auth/login", json={
         "email": "admin@shopsense.ai",
-        "password": "Admin@ShopSense2026"
+        "password": settings.ADMIN_PASSWORD
     })
     assert response.status_code == 200
     token = response.json()["access_token"]
@@ -58,6 +64,32 @@ def test_admin_login():
     assert res_pricing.status_code == 200
     assert isinstance(res_pricing.json(), list)
 
+def test_admin_endpoints_require_authentication():
+    response = client.get("/admin/analytics")
+    assert response.status_code == 401
+
+def test_cors_rejects_untrusted_origin():
+    response = client.options("/health", headers={
+        "Origin": "https://untrusted.example",
+        "Access-Control-Request-Method": "GET",
+    })
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+def test_admin_verify_does_not_return_password():
+    response = client.post("/auth/admin-verify", json={"password": settings.ADMIN_PASSWORD})
+    assert response.status_code == 200
+    assert "admin_password" not in response.json()
+
+def test_registration_cannot_assign_admin_role():
+    response = client.post("/auth/register", json={
+        "email": "role-escalation@example.com",
+        "password": "temporary-test-password",
+        "full_name": "Role Escalation Test",
+        "role": "admin",
+    })
+    assert response.status_code == 422
+
 def test_festivals_api():
     response = client.get("/festivals")
     assert response.status_code == 200
@@ -65,26 +97,15 @@ def test_festivals_api():
     assert len(fests) >= 4
     assert any(f["slug"] == "diwali-festive-gala" for f in fests)
 
-def test_virtual_try_on_flow():
-    # Submit a virtual try-on session with valid multipart upload
-    import io
-    from PIL import Image
-    valid_img = Image.new("RGB", (200, 300), color=(255, 219, 229))
-    buf = io.BytesIO()
-    valid_img.save(buf, format="JPEG")
-    buf.seek(0)
+def test_virtual_try_on_is_disabled():
+    assert settings.TRY_ON_ENABLED is False
 
     response = client.post(
         "/try-on",
         data={"product_id": 1, "consent_given": "true"},
-        files={"photo": ("user_photo.jpg", buf, "image/jpeg")}
     )
-    assert response.status_code == 200
-    session_data = response.json()
-    assert "session_id" in session_data
-    assert "result_image_url" in session_data
-    assert session_data["result_image_url"] != ""
-    assert "visual approximation" in session_data["notice"].lower() or "rendered" in session_data["notice"].lower()
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Virtual try-on feature is currently disabled."
 
 def test_customer_preferences_flow():
     # Login customer

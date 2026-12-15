@@ -10,8 +10,8 @@ import {
   PackageCheck, RotateCcw, Receipt, Heart
 } from "lucide-react";
 import {
-  fetchApi, getAdminPassword, setAdminPassword,
-  clearAdminPassword, setAuthToken, clearAuthToken
+  fetchApi, getAuthToken, setAdminAuthenticated, clearAdminAuthenticated,
+  setAuthToken, clearAuthToken
 } from "@/lib/api";
 
 interface AdminLayoutProps {
@@ -47,8 +47,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const authFlag = sessionStorage.getItem("shopsense_admin_authenticated");
-      const savedPwd = sessionStorage.getItem("shopsense_admin_password");
-      if (authFlag === "true" && savedPwd) {
+      sessionStorage.removeItem("shopsense_admin_password");
+      if (authFlag === "true" && getAuthToken()) {
         setIsAuthenticated(true);
       }
       setIsCheckingSession(false);
@@ -84,7 +84,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
       });
 
       if (res && res.access_token) {
-        setAdminPassword(passwordInput.trim());
+        setAdminAuthenticated();
         setAuthToken(res.access_token);
         setIsAuthenticated(true);
         setErrorMessage("");
@@ -100,7 +100,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
   };
 
   const handleLogout = () => {
-    clearAdminPassword();
+    clearAdminAuthenticated();
     clearAuthToken();
     setIsAuthenticated(false);
     setPasswordInput("");

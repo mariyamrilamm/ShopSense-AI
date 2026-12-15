@@ -68,12 +68,16 @@ source venv/bin/activate
 
 pip install -r requirements.txt
 
-# Copy environment template and add your Gemini API key:
+# Copy environment template and add strong, unique credentials and your Gemini API key:
 # Windows:
 copy .env.example .env
 # macOS / Linux:
 cp .env.example .env
-# Open backend/.env and set GEMINI_API_KEY=<your_gemini_api_key>
+# Generate credentials (keep the output private):
+python3 -c 'import secrets; print("ADMIN_PASSWORD=" + secrets.token_urlsafe(24)); print("SECRET_KEY=" + secrets.token_hex(32))'
+# Put both generated values in backend/.env, then set GEMINI_API_KEY if needed.
+# Rotating SECRET_KEY invalidates existing login tokens; the seeded admin password
+# is synchronized from ADMIN_PASSWORD at backend startup.
 
 python -m uvicorn app.main:app --port 8000
 ```

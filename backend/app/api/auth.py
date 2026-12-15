@@ -38,7 +38,6 @@ def verify_admin_password(body: AdminPasswordVerify, db: Session = Depends(get_d
         "status": "success",
         "access_token": access_token,
         "token_type": "bearer",
-        "admin_password": settings.ADMIN_PASSWORD,
         "user": {
             "id": admin_user.id,
             "email": admin_user.email,
@@ -56,8 +55,7 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
             detail="An account with this email already exists"
         )
 
-    # For safety, protect admin role registration unless specified in config or initial setup
-    role = user_in.role if user_in.role in ["customer", "admin"] else "customer"
+    role = "customer"
 
     new_user = User(
         email=user_in.email,

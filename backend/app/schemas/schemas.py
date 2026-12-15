@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from datetime import datetime
 
 # ==================== AUTH SCHEMAS ====================
@@ -7,7 +7,7 @@ class UserRegister(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=6)
     full_name: str
-    role: Optional[str] = "customer"  # "customer" or "admin"
+    role: Literal["customer"] = "customer"
 
 class UserLogin(BaseModel):
     email: EmailStr
