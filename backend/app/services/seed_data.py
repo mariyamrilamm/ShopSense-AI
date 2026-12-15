@@ -525,6 +525,8 @@ def seed_database(db: Session):
             "style_type": "Chic Casual",
             "material": "Cotton Denim",
             "is_trending": True,
+            "try_on_enabled": True,
+            "garment_image": "/garments/denim-dress.jpg",
             "rating": 4.8,
             "total_reviews": 340,
             "images": [
@@ -558,11 +560,11 @@ def seed_database(db: Session):
                 ("/uploads/maxi_gown.jpg", True)
             ],
             "variants": [
-                ("XS", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-XS", 8),
-                ("S", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-S", 15),
-                ("M", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-M", 20),
-                ("L", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-L", 14),
-                ("XL", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-XL", 6),
+                ("XS", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-XS", 1),
+                ("S", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-S", 0),
+                ("M", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-M", 1),
+                ("L", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-L", 0),
+                ("XL", "Celestial Blue", "#87ceeb", "DRS-MAXI-006-XL", 0),
             ]
         },
         {
@@ -579,6 +581,8 @@ def seed_database(db: Session):
             "style_type": "Ethnic Grace",
             "material": "Chanderi Silk Cotton",
             "is_trending": True,
+            "try_on_enabled": True,
+            "garment_image": "/garments/denim-dress.jpg",
             "rating": 4.8,
             "total_reviews": 180,
             "images": [
@@ -639,11 +643,11 @@ def seed_database(db: Session):
                 ("/uploads/abaya.jpg", True)
             ],
             "variants": [
-                ("XS", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-XS", 10),
-                ("S", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-S", 15),
-                ("M", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-M", 20),
-                ("L", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-L", 15),
-                ("XL", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-XL", 10),
+                ("XS", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-XS", 0),
+                ("S", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-S", 0),
+                ("M", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-M", 0),
+                ("L", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-L", 0),
+                ("XL", "Taupe Grey", "#b38b6d", "ETH-ABAYA-009-XL", 0),
             ]
         },
         {
@@ -666,11 +670,11 @@ def seed_database(db: Session):
                 ("/uploads/wedding_gown.jpg", True)
             ],
             "variants": [
-                ("XS", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-XS", 6),
-                ("S", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-S", 12),
-                ("M", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-M", 18),
-                ("L", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-L", 12),
-                ("XL", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-XL", 6),
+                ("XS", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-XS", 0),
+                ("S", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-S", 1),
+                ("M", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-M", 2),
+                ("L", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-L", 1),
+                ("XL", "Champagne Ivory", "#f7e7ce", "DRS-WEDDING-010-XL", 0),
             ]
         },
         {
@@ -748,6 +752,8 @@ def seed_database(db: Session):
             style_type=p_info["style_type"],
             material=p_info.get("material", "Cotton"),
             is_trending=p_info.get("is_trending", False),
+            try_on_enabled=p_info.get("try_on_enabled", False),
+            garment_image=p_info.get("garment_image", None),
             rating=p_info["rating"],
             total_reviews=p_info["total_reviews"],
             is_active=True

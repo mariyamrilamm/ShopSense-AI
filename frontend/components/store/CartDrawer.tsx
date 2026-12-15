@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, Trash2, ShoppingBag, ArrowRight, CheckCircle2 } from "lucide-react";
+import { X, Trash2, ShoppingBag, ArrowRight, CheckCircle2, Plus, Minus } from "lucide-react";
 import { useCart } from "@/lib/cartContext";
 import { useAuth } from "@/lib/authContext";
 import { fetchApi } from "@/lib/api";
 
 export const CartDrawer: React.FC = () => {
-  const { isCartOpen, setIsCartOpen, items, subtotal, removeFromCart, refreshCart } = useCart();
+  const { isCartOpen, setIsCartOpen, items, subtotal, removeFromCart, refreshCart, updateCartItem, cartError } = useCart();
   const { user } = useAuth();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [orderComplete, setOrderComplete] = useState<string | null>(null);
@@ -122,8 +122,31 @@ export const CartDrawer: React.FC = () => {
                     <div className="text-[11px] text-gray-500 mt-0.5">
                       {item.size ? `Size: ${item.size}` : ""} {item.color ? `| ${item.color}` : ""}
                     </div>
-                    <div className="text-xs font-bold text-gray-900 mt-1">
-                      ₹{item.unit_price.toLocaleString("en-IN")} × {item.quantity}
+                      <div className="text-xs font-bold text-gray-900 mt-1">
+                      ₹{item.unit_price.toLocaleString("en-IN")}
+                    </div>
+                    <div className="flex items-center gap-2 mt-2">
+                      <div className="flex items-center border border-brand-100 rounded-full bg-white">
+                        <button onClick={() => updateCartItem(item.id, item.quantity - 1)} disabled={item.quantity <= 1} className="p-1.5 disabled:opacity-30" title="Decrease quantity">
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="w-7 text-center text-xs font-bold">{item.quantity}</span>
+                        <button onClick={() => updateCartItem(item.id, item.quantity + 1)} className="p-1.5" title="Increase quantity">
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {item.available_variants && Object.keys(item.available_variants).length > 0 && (
+                        <select
+                          value={item.variant_id || 0}
+                          onChange={(e) => updateCartItem(item.id, item.quantity, Number(e.target.value))}
+                          className="text-[11px] border border-brand-100 rounded-lg px-2 py-1 bg-white"
+                          title="Choose size"
+                        >
+                          {Object.entries(item.available_variants).map(([size, variantId]) => (
+                            <option key={variantId} value={variantId}>{size}</option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                   </div>
                   <button
@@ -137,6 +160,10 @@ export const CartDrawer: React.FC = () => {
               ))
             )}
           </div>
+
+          {cartError && (
+            <div className="px-5 pb-2 text-xs font-semibold text-red-600">{cartError}</div>
+          )}
 
           {/* Footer Checkout */}
           {!orderComplete && items.length > 0 && (

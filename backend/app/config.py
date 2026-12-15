@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(_BASE_DIR, 'shopsense.db')}")
     
     # Security
+    ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "admin123")
     SECRET_KEY: str = os.getenv("SECRET_KEY", "shopsense-ai-super-secret-production-key-2026")
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
@@ -22,7 +23,10 @@ class Settings(BaseSettings):
     CLOUDINARY_API_SECRET: str = os.getenv("CLOUDINARY_API_SECRET", "")
     
     # External AI & Try-on APIs
+    TRY_ON_ENABLED: bool = os.getenv("TRY_ON_ENABLED", "false").lower() in ("true", "1", "yes")
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    GEMINI_FALLBACK_MODEL: str = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-flash-lite-latest")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     FASHN_API_KEY: str = os.getenv("FASHN_API_KEY", "")
     FAL_KEY: str = os.getenv("FAL_KEY", "")
@@ -42,7 +46,10 @@ class Settings(BaseSettings):
     ]
 
     class Config:
-        env_file = ".env"
+        env_file = (
+            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"),
+            ".env"
+        )
         extra = "allow"
 
 settings = Settings()

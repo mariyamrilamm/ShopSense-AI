@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import { X, Star, ShoppingBag, Wand2, Heart, Check, ShieldCheck, Truck } from "lucide-react";
 import { ProductType } from "./ProductCard";
 import { useCart } from "@/lib/cartContext";
+import { resolveMediaUrl, handleImageError } from "@/lib/api";
+import { ProductPhotoActions } from "./ProductPhotoActions";
 
 interface ProductModalProps {
   product: ProductType | null;
@@ -36,6 +38,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       await addToCart(product.id, undefined, 1);
       setAddedSuccess(true);
       setTimeout(() => setAddedSuccess(false), 2000);
+    } catch (err: any) {
+      alert(err?.message || "This item is out of stock.");
     } finally {
       setIsAdding(false);
     }
@@ -55,8 +59,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           {/* Image */}
           <div className="relative aspect-[3/4] bg-cream-50 overflow-hidden">
             <img
-              src={product.primary_image || "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=800&q=80"}
+              src={resolveMediaUrl(product.primary_image)}
               alt={product.name}
+              onError={handleImageError}
               className="w-full h-full object-cover object-center"
             />
             {product.discount_percent > 0 && (
@@ -64,6 +69,11 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 {Math.round(product.discount_percent)}% OFF
               </span>
             )}
+            <ProductPhotoActions
+              productId={product.id}
+              inStock={Boolean(product.in_stock)}
+              compact={false}
+            />
           </div>
 
           {/* Details */}
@@ -183,31 +193,19 @@ export const ProductModal: React.FC<ProductModalProps> = ({
             {/* Actions */}
             <div className="space-y-3 pt-4 border-t border-brand-100">
               <div className="grid grid-cols-2 gap-3">
-                <button
-                  onClick={handleAddToCart}
-                  disabled={!product.in_stock || isAdding}
-                  className={`py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                    addedSuccess
-                      ? "bg-emerald-600 text-white"
-                      : product.in_stock
-                      ? "bg-gradient-to-r from-brand-500 to-brand-600 text-white hover:shadow-lg hover:shadow-brand-200"
-                      : "bg-gray-200 text-gray-400 cursor-not-allowed"
-                  }`}
-                >
-                  {addedSuccess ? <Check className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
-                  <span>{addedSuccess ? "Added to Bag" : "Add to Shopping Bag"}</span>
-                </button>
 
-                <button
-                  onClick={() => {
-                    onClose();
-                    onLaunchTryOn(product);
-                  }}
-                  className="py-3 px-4 rounded-2xl text-xs font-bold bg-white text-brand-700 border border-brand-300 hover:bg-brand-50 transition-colors flex items-center justify-center gap-2 shadow-xs"
-                >
-                  <Wand2 className="w-4 h-4 text-brand-500" />
-                  <span>Launch Virtual Try-On</span>
-                </button>
+                {Boolean(product.try_on_enabled) && (
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onLaunchTryOn(product);
+                    }}
+                    className="py-3 px-4 rounded-2xl text-xs font-bold bg-white text-brand-700 border border-brand-300 hover:bg-brand-50 transition-colors flex items-center justify-center gap-2 shadow-xs"
+                  >
+                    <Wand2 className="w-4 h-4 text-brand-500" />
+                    <span>Launch Virtual Try-On</span>
+                  </button>
+                )}
               </div>
 
               {/* Delivery and Guarantee notes */}

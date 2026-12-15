@@ -1,6 +1,8 @@
 from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from app.config import settings
 from app.database.connection import get_db
 from app.models.models import TryOnSession, User
 from app.schemas.schemas import TryOnResponse, VtonProviderStatus
@@ -9,11 +11,25 @@ from app.services.try_on_service import VirtualTryOnService
 
 router = APIRouter(prefix="/try-on", tags=["Virtual Try-On"])
 
+class CleanupPhotoRequest(BaseModel):
+    photo_url: Optional[str] = None
+    session_id: Optional[int] = None
+
 @router.get("/providers/status", response_model=VtonProviderStatus)
 def get_vton_provider_status():
     """
     Returns the real-time configuration status of AI Virtual Try-On providers.
     """
+    if not settings.TRY_ON_ENABLED:
+        return {
+            "fashn_configured": False,
+            "fal_configured": False,
+            "replicate_configured": False,
+            "hf_configured": False,
+            "vton_api_configured": False,
+            "active_provider": "disabled",
+            "is_simulation_mode": False
+        }
     return VirtualTryOnService.get_provider_status()
 
 @router.post("", response_model=TryOnResponse)
@@ -36,6 +52,12 @@ async def create_try_on(
     5. Execute real neural Virtual Try-On pipeline.
     6. Return genuinely generated try-on result with before-and-after comparison.
     """
+    if not settings.TRY_ON_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Virtual try-on feature is currently disabled."
+        )
+
     if not consent_given:
         raise HTTPException(
             status_code=400,
@@ -105,3 +127,16 @@ def delete_try_on_session(
     if not success:
         raise HTTPException(status_code=404, detail="Session not found or already deleted")
     return {"message": "Try-on session, uploaded photograph, and generated result permanently deleted."}
+
+@router.post("/cleanup")
+@router.post("/cleanup-photo")
+def cleanup_user_photo(req: CleanupPhotoRequest, db: Session = Depends(get_db)):
+    """
+    Deletes customer photograph from disk to ensure complete privacy after session.
+    """
+    deleted = False
+    if req.session_id:
+        deleted = VirtualTryOnService.delete_session(db, session_id=req.session_id, user_id=None)
+    elif req.photo_url:
+        deleted = VirtualTryOnService.delete_photo_file(req.photo_url)
+    return {"success": True, "deleted": deleted}

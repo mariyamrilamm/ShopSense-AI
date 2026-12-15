@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { Heart, ShoppingBag, Star, Check } from "lucide-react";
 import { useCart } from "@/lib/cartContext";
+import { resolveMediaUrl, handleImageError } from "@/lib/api";
+import { ProductPhotoActions } from "./ProductPhotoActions";
 
 export interface ProductType {
   id: number;
@@ -27,6 +29,8 @@ export interface ProductType {
   available_sizes: string[];
   in_stock: boolean;
   total_available_stock: number;
+  try_on_enabled?: boolean;
+  garment_image?: string;
   created_at: string;
 }
 
@@ -66,6 +70,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       await addToCart(product.id, undefined, 1);
       setAddedSuccess(true);
       setTimeout(() => setAddedSuccess(false), 2000);
+    } catch (err: any) {
+      alert(err?.message || "This item is out of stock.");
     } finally {
       setIsAdding(false);
     }
@@ -79,8 +85,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Image Area matching the reference */}
       <div className="relative aspect-[3/4] bg-[#fff5f8] overflow-hidden">
         <img
-          src={product.primary_image || "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=600&q=80"}
+          src={resolveMediaUrl(product.primary_image)}
           alt={product.name}
+          onError={handleImageError}
           className="w-full h-full object-cover object-top group-hover:scale-103 transition-transform duration-500"
           loading="lazy"
         />
@@ -93,20 +100,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </div>
         )}
 
-        {/* Wishlist Heart Icon Circle Button on Top-Right */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleWishlist(product.id);
-          }}
-          className={`absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center transition-all bg-white/90 hover:bg-white shadow-2xs ${
-            wishlisted ? "text-[#e8437f]" : "text-gray-700 hover:text-[#e8437f]"
-          }`}
-          title="Wishlist"
-        >
-          <Heart className={`w-3.5 h-3.5 stroke-[1.8] ${wishlisted ? "fill-current" : ""}`} />
-        </button>
+        <ProductPhotoActions
+          productId={product.id}
+          inStock={Boolean(product.in_stock)}
+          compact={false}
+        />
       </div>
 
       {/* Card Content exactly matching reference image */}
@@ -137,8 +135,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </div>
         </div>
 
-        {/* Bottom Row: 3 Color Swatch Dots on Left, Add to Cart Pill on Right */}
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center pt-1">
           {/* Color Dots */}
           <div className="flex items-center gap-1.5">
             {displayColors.map((col, idx) => (
@@ -153,29 +150,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             ))}
           </div>
 
-          {/* Add to Cart Pill Button matching image */}
-          <button
-            type="button"
-            onClick={handleAddToCart}
-            disabled={!product.in_stock || isAdding}
-            className={`px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-all ${
-              addedSuccess
-                ? "bg-emerald-600 text-white"
-                : "bg-[#fde4ec] text-[#d6286a] hover:bg-[#fad2de] shadow-2xs"
-            }`}
-          >
-            {addedSuccess ? (
-              <>
-                <Check className="w-3 h-3" />
-                <span>Added</span>
-              </>
-            ) : (
-              <>
-                <ShoppingBag className="w-3 h-3 stroke-[2]" />
-                <span>Add to Cart</span>
-              </>
-            )}
-          </button>
         </div>
       </div>
     </div>

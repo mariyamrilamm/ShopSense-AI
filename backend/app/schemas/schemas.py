@@ -24,7 +24,7 @@ class UserOut(BaseModel):
     full_name: str
     role: str
     is_active: bool
-    created_at: datetime
+    created_at: Any
 
     class Config:
         from_attributes = True
@@ -121,6 +121,11 @@ class ProductOut(BaseModel):
     occasion: str
     style_type: str
     material: Optional[str] = "Cotton"
+    length: Optional[str] = "Midi (44 inches)"
+    sleeves: Optional[str] = "Full sleeves"
+    includes: Optional[str] = "Dress only"
+    try_on_enabled: bool = False
+    garment_image: Optional[str] = None
     rating: float
     total_reviews: int
     primary_image: Optional[str] = None
@@ -128,7 +133,9 @@ class ProductOut(BaseModel):
     available_sizes: List[str] = []
     in_stock: bool = True
     total_available_stock: int = 0
-    created_at: datetime
+    wishlisted_count: int = 0
+    cart_count: int = 0
+    created_at: Any
 
     class Config:
         from_attributes = True
@@ -150,6 +157,11 @@ class ProductCreate(BaseModel):
     occasion: Optional[str] = "Casual"
     style_type: Optional[str] = "Modern"
     material: Optional[str] = "Cotton"
+    length: Optional[str] = "Midi (44 inches)"
+    sleeves: Optional[str] = "Full sleeves"
+    includes: Optional[str] = "Dress only"
+    try_on_enabled: Optional[bool] = False
+    garment_image: Optional[str] = None
     variants: Optional[List[ProductVariantCreate]] = []
 
 class ProductUpdate(BaseModel):
@@ -163,7 +175,12 @@ class ProductUpdate(BaseModel):
     occasion: Optional[str] = None
     style_type: Optional[str] = None
     material: Optional[str] = None
+    length: Optional[str] = None
+    sleeves: Optional[str] = None
+    includes: Optional[str] = None
     is_active: Optional[bool] = None
+    try_on_enabled: Optional[bool] = None
+    garment_image: Optional[str] = None
 
 # ==================== CART SCHEMAS ====================
 class CartItemAdd(BaseModel):
@@ -182,12 +199,34 @@ class CartItemOut(BaseModel):
     product_image: Optional[str] = None
     size: Optional[str] = None
     color: Optional[str] = None
+    available_variants: Optional[Dict[str, int]] = None
 
 class CartOut(BaseModel):
     id: int
     total_items: int
     subtotal: float
     items: List[CartItemOut]
+
+class CartItemUpdate(BaseModel):
+    quantity: Optional[int] = None
+    variant_id: Optional[int] = None
+
+class WishlistItemOut(BaseModel):
+    product_id: int
+    product_name: str
+    product_image: Optional[str] = None
+    price: float
+    in_stock: bool
+    created_at: datetime
+
+class WishlistOut(BaseModel):
+    items: List[WishlistItemOut]
+
+class WishlistMergeIn(BaseModel):
+    product_ids: List[int]
+
+class CartMergeIn(BaseModel):
+    items: List[CartItemAdd]
 
 # ==================== ORDER SCHEMAS ====================
 class OrderCreate(BaseModel):
@@ -210,7 +249,7 @@ class OrderOut(BaseModel):
     discount_amount: float
     status: str
     payment_status: str
-    created_at: datetime
+    created_at: Any
     items: List[OrderItemOut] = []
 
     class Config:
@@ -219,6 +258,11 @@ class OrderOut(BaseModel):
 # ==================== CHAT & AI AGENT SCHEMAS ====================
 class ChatMessageIn(BaseModel):
     message: str
+    session_id: Optional[str] = "default-session"
+    language: Optional[str] = None
+
+class ImageSearchIn(BaseModel):
+    image_data: str
     session_id: Optional[str] = "default-session"
 
 class CustomiseFormIn(BaseModel):
@@ -235,7 +279,7 @@ class CustomiseResponse(BaseModel):
     suggested_products: List[ProductOut] = []
     styling_advice: Optional[str] = None
     conversation_id: int
-    created_at: datetime
+    created_at: Any
     conversation_id: Optional[int] = None
     context: Optional[Dict[str, Any]] = None
 
@@ -252,13 +296,15 @@ class ChatMessageOut(BaseModel):
     tools_called: Optional[List[ToolCallLog]] = []
     follow_up_suggestions: List[str] = []
     conversation_id: int
-    created_at: datetime
+    created_at: Any
+    path: Optional[str] = "rules"
+    metadata: Optional[Dict[str, Any]] = None
 
 class ConversationOut(BaseModel):
     id: int
     session_id: str
     title: str
-    created_at: datetime
+    created_at: Any
     messages: List[Dict[str, Any]] = []
 
 # ==================== VIRTUAL TRY-ON SCHEMAS ====================
@@ -270,24 +316,25 @@ class TryOnRequest(BaseModel):
     existing_user_image_url: Optional[str] = None
 
 class TryOnResponse(BaseModel):
-    session_id: int
+    session_id: Optional[int] = None
     product_id: int
     product_name: str
     garment_image_url: Optional[str] = None
-    user_image_url: str
-    result_image_url: str
+    user_image_url: Optional[str] = None
+    result_image_url: Optional[str] = None
     status: str
-    is_simulated: bool
-    provider: str
+    is_simulated: bool = False
+    provider: Optional[str] = None
     execution_time_seconds: Optional[float] = None
-    notice: str
-    styling_tips: List[str]
+    notice: Optional[str] = None
+    styling_tips: List[str] = []
+    message: Optional[str] = None
 
 class VtonProviderStatus(BaseModel):
     active_provider: str
-    configured_providers: List[str]
-    available_providers: List[str]
-    setup_instructions: Dict[str, str]
+    configured_providers: List[str] = []
+    available_providers: List[str] = []
+    setup_instructions: Dict[str, str] = {}
 
 # ==================== OUTFIT CREATOR SCHEMAS ====================
 class OutfitRequest(BaseModel):
@@ -364,7 +411,7 @@ class WardrobeItemOut(BaseModel):
     image_url: Optional[str] = None
     tags: List[str] = []
     notes: Optional[str] = None
-    created_at: datetime
+    created_at: Any
 
     class Config:
         from_attributes = True
@@ -383,6 +430,9 @@ class AdminAnalyticsOut(BaseModel):
     best_sellers: List[Dict[str, Any]]
     slow_moving: List[Dict[str, Any]]
     trending_categories: List[Dict[str, Any]]
+    most_wishlisted: List[Dict[str, Any]] = []
+    most_added_to_cart: List[Dict[str, Any]] = []
+    sales_by_period: Optional[Dict[str, Any]] = None
 
 class DemandScoreOut(BaseModel):
     id: int
@@ -390,6 +440,7 @@ class DemandScoreOut(BaseModel):
     product_name: str
     sku: str
     price: float
+    score: Optional[float] = None
     search_score: float
     chat_score: float
     wishlist_score: float
@@ -420,6 +471,7 @@ class PriceSuggestionOut(BaseModel):
     id: int
     product_id: int
     product_name: str
+    sku: Optional[str] = None
     current_price: float
     recommended_price: float
     suggested_discount_percent: float

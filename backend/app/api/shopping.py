@@ -12,11 +12,17 @@ from app.models.models import (
 )
 from app.schemas.schemas import (
     ChatMessageIn, ChatMessageOut, ConversationOut,
-    CartOut, CartItemAdd, CartItemOut, OrderCreate, OrderOut,
+    CartOut, CartItemAdd, CartItemOut, CartItemUpdate, WishlistItemOut, WishlistOut,
+    WishlistMergeIn, CartMergeIn, OrderCreate, OrderOut,
     OutfitRequest, OutfitRecommendationOut, OutfitItemOut, ProductOut,
-    CustomiseFormIn, CustomiseResponse
+    CustomiseFormIn, CustomiseResponse, ImageSearchIn
 )
-from app.services.auth_service import get_optional_current_user, get_current_user
+from app.services.auth_service import (
+    get_optional_current_user,
+    get_current_user,
+    get_current_customer,
+    get_optional_current_customer,
+)
 from app.agents.orchestrator import CentralAgentOrchestrator
 from app.agents.tools import search_products
 from app.api.products import format_product_out
@@ -28,12 +34,13 @@ router = APIRouter(tags=["Shopping & AI Chat"])
 def chat_message(
     chat_in: ChatMessageIn,
     current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
     db: Session = Depends(get_db)
 ):
     session_id = chat_in.session_id or "default-session"
     # Log customer search / query signal for demand intelligence
     db.add(Search(
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id if current_user else (current_customer.user_id if current_customer else None),
         query=chat_in.message[:250],
         results_count=1
     ))
@@ -43,14 +50,45 @@ def chat_message(
         db=db,
         message=chat_in.message,
         session_id=session_id,
-        user=current_user
+        user=current_user,
+        language_hint=chat_in.language,
+        customer=current_customer,
     )
     return response
+
+@router.post("/chat/image-search", response_model=ChatMessageOut)
+def chat_image_search(
+    request: ImageSearchIn,
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    session_id = request.session_id or "default-session"
+    return CentralAgentOrchestrator.handle_image_search(
+        db=db,
+        image_data=request.image_data,
+        session_id=session_id,
+        user=current_user,
+        customer=current_customer,
+    )
+
+@router.get("/settings/public")
+def get_public_settings(db: Session = Depends(get_db)):
+    from app.services.settings_service import get_setting, get_delivery_settings, get_return_settings
+    delivery = get_delivery_settings(db)
+    ret_settings = get_return_settings(db)
+    return {
+        "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com"),
+        **delivery,
+        **ret_settings,
+    }
+
 
 @router.post("/chat/customise", response_model=CustomiseResponse)
 def chat_customise(
     form_in: CustomiseFormIn,
     current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
     db: Session = Depends(get_db)
 ):
     session_id = form_in.session_id or "default-session"
@@ -58,11 +96,19 @@ def chat_customise(
     if not conv:
         conv = Conversation(
             session_id=session_id,
-            user_id=current_user.id if current_user else None,
-            context_data={}
+            user_id=current_user.id if current_user else (current_customer.user_id if current_customer else None),
+            customer_id=current_customer.id if current_customer else None,
+            context_data={
+                "customer_name": current_customer.name,
+                "customer_phone": current_customer.phone,
+            } if current_customer else {}
         )
         db.add(conv)
         db.flush()
+    elif current_customer and conv.customer_id is None:
+        conv.customer_id = current_customer.id
+        if conv.user_id is None:
+            conv.user_id = current_customer.user_id
 
     # Build customer summary message
     summary_parts = []
@@ -98,16 +144,12 @@ def chat_customise(
     type_lower = (form_in.dress_type or "").lower().strip()
     budget_val = form_in.budget
 
-    # CASE 1: Jeans/Pant Combo (Demo B: party + jeans/pant combo -> Party Top and Party Jeans)
-    if "jeans" in type_lower or "pant" in type_lower:
-        if occ_lower == "party" or not occ_lower:
-            top = db.query(Product).filter(Product.is_active == True, Product.category_id == 2, Product.occasion.ilike("%party%")).first()
-            jeans = db.query(Product).filter(Product.is_active == True, Product.category_id == 3, Product.occasion.ilike("%party%")).first()
-            matched_products = [p for p in [top, jeans] if p]
-        else:
-            top = db.query(Product).filter(Product.is_active == True, Product.category_id == 2).first()
-            jeans = db.query(Product).filter(Product.is_active == True, Product.category_id == 3).first()
-            matched_products = [p for p in [top, jeans] if p]
+    # CASE 1: Jeans/Pant Combo (Demo B: party + jeans/pant combo -> Party Top & Jeans Set)
+    if "jeans" in type_lower or "pant" in type_lower or "combo" in type_lower:
+        party_set = db.query(Product).filter(Product.is_active == True, Product.sku == "SET-PARTY-025").first()
+        if not party_set:
+            party_set = db.query(Product).filter(Product.is_active == True, Product.name.ilike("%Party Top & Jeans%")).first()
+        matched_products = [party_set] if party_set else []
 
     # CASE 2: Wedding Gown or Gown (Demo A: budget 2000 + wedding + gown -> Bridal Champagne Lace Wedding Gown)
     elif "gown" in type_lower:
@@ -245,23 +287,84 @@ def chat_customise(
         created_at=datetime.utcnow()
     )
 
-@router.get("/chat/history/{session_id}")
-def get_chat_history(session_id: str, db: Session = Depends(get_db)):
-    conv = db.query(Conversation).filter(Conversation.session_id == session_id).first()
-    if not conv:
-        return {"session_id": session_id, "messages": []}
+def _format_chat_messages(messages_list: List[ChatMessage], db: Session) -> List[dict]:
+    all_pids = set()
+    for m in messages_list:
+        meta = m.metadata_json or {}
+        pids = meta.get("product_ids") if isinstance(meta, dict) else None
+        if pids and isinstance(pids, list):
+            for pid in pids:
+                if isinstance(pid, int):
+                    all_pids.add(pid)
+
+    prod_map = {}
+    if all_pids:
+        prod_map = {
+            p.id: p
+            for p in db.query(Product).filter(Product.id.in_(list(all_pids)), Product.is_active == True).all()
+        }
 
     formatted = []
-    for m in conv.messages:
+    for m in messages_list:
+        meta = m.metadata_json or {}
+        suggested_prods = []
+        pids = meta.get("product_ids") if isinstance(meta, dict) else None
+        if pids and isinstance(pids, list):
+            suggested_prods = [format_product_out(prod_map[pid]) for pid in pids if pid in prod_map]
+
         formatted.append({
             "id": m.id,
             "role": m.role,
             "content": m.content,
             "tool_calls": m.tool_calls,
             "metadata": m.metadata_json,
-            "created_at": m.created_at
+            "suggested_products": suggested_prods,
+            "created_at": m.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if m.created_at else None
         })
-    return {"session_id": session_id, "conversation_id": conv.id, "messages": formatted}
+    return formatted
+
+
+@router.get("/chat/my-history")
+def get_my_chat_history(
+    limit: int = Query(50, ge=1, le=50),
+    current_customer: Customer = Depends(get_current_customer),
+    db: Session = Depends(get_db)
+):
+    """Strictly returns only the signed-in customer's own last N (max 50) messages."""
+    msgs_desc = (
+        db.query(ChatMessage)
+        .join(Conversation, ChatMessage.conversation_id == Conversation.id)
+        .filter(Conversation.customer_id == current_customer.id)
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        .limit(limit)
+        .all()
+    )
+    msgs_chrono = list(reversed(msgs_desc))
+    return {
+        "customer_id": current_customer.id,
+        "messages": _format_chat_messages(msgs_chrono, db),
+    }
+
+
+@router.get("/chat/history/{session_id}")
+def get_chat_history(
+    session_id: str,
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    conv = db.query(Conversation).filter(Conversation.session_id == session_id).first()
+    if not conv:
+        return {"session_id": session_id, "messages": []}
+
+    if conv.customer_id is not None:
+        if not current_customer or current_customer.id != conv.customer_id:
+            raise HTTPException(status_code=403, detail="You can only view your own chat history.")
+
+    return {
+        "session_id": session_id,
+        "conversation_id": conv.id,
+        "messages": _format_chat_messages(list(conv.messages or []), db),
+    }
 
 # ==================== RECOMMENDATIONS ====================
 @router.get("/recommendations", response_model=List[ProductOut])
@@ -298,7 +401,7 @@ def get_recommendations(
     return [format_product_out(p) for p in prods[:6]]
 
 # ==================== CART ====================
-def get_or_create_cart(db: Session, user: Optional[User], session_id: str) -> Cart:
+def get_or_create_cart(db: Session, user: Optional[User], session_id: str, guest_id: str = "guest-server") -> Cart:
     if user:
         cart = db.query(Cart).filter(Cart.user_id == user.id).first()
         if not cart:
@@ -308,21 +411,35 @@ def get_or_create_cart(db: Session, user: Optional[User], session_id: str) -> Ca
             db.refresh(cart)
         return cart
 
-    cart = db.query(Cart).filter(Cart.session_id == session_id).first()
+    cart = db.query(Cart).filter(Cart.guest_id == guest_id).first()
     if not cart:
-        cart = Cart(session_id=session_id)
+        cart = Cart(session_id=session_id, guest_id=guest_id)
         db.add(cart)
         db.commit()
         db.refresh(cart)
     return cart
 
+def resolve_customer_user(
+    current_user: Optional[User],
+    current_customer: Optional[Customer],
+    db: Session,
+) -> Optional[User]:
+    if current_user:
+        return current_user
+    if current_customer:
+        return db.query(User).filter(User.id == current_customer.user_id).first()
+    return None
+
 @router.get("/cart", response_model=CartOut)
 def get_cart(
     x_session_id: str = Header("default-session", alias="X-Session-Id"),
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
     current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
     db: Session = Depends(get_db)
 ):
-    cart = get_or_create_cart(db, current_user, x_session_id)
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    cart = get_or_create_cart(db, customer_user, x_session_id, x_guest_id)
     items_out = []
     subtotal = 0.0
     total_qty = 0
@@ -347,7 +464,8 @@ def get_cart(
             product_name=prod.name,
             product_image=img_url,
             size=variant.size if variant else None,
-            color=variant.color if variant else None
+            color=variant.color if variant else None,
+            available_variants={v.size: v.id for v in prod.variants if v.inventory and v.inventory.available_stock > 0}
         ))
 
     return CartOut(
@@ -361,10 +479,13 @@ def get_cart(
 def add_to_cart(
     item_in: CartItemAdd,
     x_session_id: str = Header("default-session", alias="X-Session-Id"),
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
     current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
     db: Session = Depends(get_db)
 ):
-    cart = get_or_create_cart(db, current_user, x_session_id)
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    cart = get_or_create_cart(db, customer_user, x_session_id, x_guest_id)
 
     # Check product exists
     prod = db.query(Product).filter(Product.id == item_in.product_id).first()
@@ -375,6 +496,20 @@ def add_to_cart(
     variant_id = item_in.variant_id
     if not variant_id and prod.variants:
         variant_id = prod.variants[0].id
+
+    variant = db.query(ProductVariant).filter(ProductVariant.id == variant_id).first() if variant_id else None
+    available_stock = variant.inventory.available_stock if variant and variant.inventory else 0
+    if available_stock <= 0:
+        raise HTTPException(status_code=400, detail="This item is out of stock and cannot be added to the cart.")
+
+    existing = db.query(CartItem).filter(
+        CartItem.cart_id == cart.id,
+        CartItem.product_id == item_in.product_id,
+        CartItem.variant_id == variant_id
+    ).first()
+    target_quantity = (existing.quantity if existing else 0) + item_in.quantity
+    if target_quantity > available_stock:
+        raise HTTPException(status_code=400, detail=f"Only {available_stock} unit(s) are available for this size.")
 
     # Check existing item
     existing = db.query(CartItem).filter(
@@ -395,22 +530,199 @@ def add_to_cart(
         db.add(new_item)
 
     db.commit()
-    return get_cart(x_session_id=x_session_id, current_user=current_user, db=db)
+    return get_cart(x_session_id=x_session_id, x_guest_id=x_guest_id, current_user=current_user, current_customer=current_customer, db=db)
+
+@router.patch("/cart/items/{item_id}", response_model=CartOut)
+def update_cart_item(
+    item_id: int,
+    update: CartItemUpdate,
+    x_session_id: str = Header("default-session", alias="X-Session-Id"),
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    cart = get_or_create_cart(db, customer_user, x_session_id, x_guest_id)
+    item = db.query(CartItem).filter(CartItem.id == item_id, CartItem.cart_id == cart.id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Cart item not found")
+
+    if update.variant_id is not None:
+        variant = db.query(ProductVariant).filter(
+            ProductVariant.id == update.variant_id,
+            ProductVariant.product_id == item.product_id
+        ).first()
+        if not variant:
+            raise HTTPException(status_code=400, detail="Invalid size for this product")
+        item.variant_id = variant.id
+
+    quantity = update.quantity if update.quantity is not None else item.quantity
+    variant = item.variant
+    available_stock = variant.inventory.available_stock if variant and variant.inventory else 0
+    if quantity < 1:
+        raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+    if available_stock <= 0:
+        raise HTTPException(status_code=400, detail="This item is out of stock.")
+    if quantity > available_stock:
+        raise HTTPException(status_code=400, detail=f"Only {available_stock} unit(s) are available for this size.")
+
+    item.quantity = quantity
+    db.commit()
+    return get_cart(x_session_id=x_session_id, x_guest_id=x_guest_id, current_user=current_user, current_customer=current_customer, db=db)
+
+@router.post("/cart/merge", response_model=CartOut)
+def merge_cart(
+    merge: CartMergeIn,
+    x_session_id: str = Header("default-session", alias="X-Session-Id"),
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    if not customer_user:
+        return get_cart(x_session_id=x_session_id, x_guest_id=x_guest_id, db=db)
+    guest_cart = db.query(Cart).filter(Cart.guest_id == x_guest_id).first()
+    cart = get_or_create_cart(db, customer_user, x_session_id, x_guest_id)
+    if guest_cart and guest_cart.id != cart.id:
+        for guest_item in guest_cart.items:
+            existing = db.query(CartItem).filter(
+                CartItem.cart_id == cart.id,
+                CartItem.product_id == guest_item.product_id,
+                CartItem.variant_id == guest_item.variant_id
+            ).first()
+            if existing:
+                existing.quantity += guest_item.quantity
+            else:
+                db.add(CartItem(cart_id=cart.id, product_id=guest_item.product_id, variant_id=guest_item.variant_id, quantity=guest_item.quantity))
+        db.delete(guest_cart)
+    for incoming in merge.items:
+        prod = db.query(Product).filter(Product.id == incoming.product_id).first()
+        if not prod:
+            continue
+        variant_id = incoming.variant_id
+        if not variant_id and prod.variants:
+            variant_id = prod.variants[0].id
+        variant = db.query(ProductVariant).filter(ProductVariant.id == variant_id).first() if variant_id else None
+        available_stock = variant.inventory.available_stock if variant and variant.inventory else 0
+        if available_stock <= 0:
+            continue
+        existing = db.query(CartItem).filter(
+            CartItem.cart_id == cart.id,
+            CartItem.product_id == incoming.product_id,
+            CartItem.variant_id == variant_id
+        ).first()
+        if existing:
+            existing.quantity = min(existing.quantity + incoming.quantity, available_stock)
+        else:
+            db.add(CartItem(cart_id=cart.id, product_id=incoming.product_id, variant_id=variant_id, quantity=min(incoming.quantity, available_stock)))
+    db.commit()
+    return get_cart(x_session_id=x_session_id, x_guest_id=x_guest_id, current_user=customer_user, db=db)
 
 @router.delete("/cart/items/{item_id}", response_model=CartOut)
 def remove_cart_item(
     item_id: int,
     x_session_id: str = Header("default-session", alias="X-Session-Id"),
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
     current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
     db: Session = Depends(get_db)
 ):
-    cart = get_or_create_cart(db, current_user, x_session_id)
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    cart = get_or_create_cart(db, customer_user, x_session_id, x_guest_id)
     item = db.query(CartItem).filter(CartItem.id == item_id, CartItem.cart_id == cart.id).first()
     if item:
         db.delete(item)
         db.commit()
 
-    return get_cart(x_session_id=x_session_id, current_user=current_user, db=db)
+    return get_cart(x_session_id=x_session_id, x_guest_id=x_guest_id, current_user=current_user, current_customer=current_customer, db=db)
+
+# ==================== WISHLIST ====================
+@router.get("/wishlist", response_model=WishlistOut)
+def get_wishlist(
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    if customer_user:
+        rows = db.query(Wishlist).filter(Wishlist.user_id == customer_user.id).order_by(Wishlist.created_at.desc()).all()
+    else:
+        rows = db.query(Wishlist).filter(Wishlist.guest_id == x_guest_id).order_by(Wishlist.created_at.desc()).all()
+    items = []
+    for row in rows:
+        prod = row.product
+        in_stock = any(v.inventory and v.inventory.available_stock > 0 for v in prod.variants)
+        img_url = prod.images[0].image_url if prod.images else None
+        items.append(WishlistItemOut(product_id=prod.id, product_name=prod.name, product_image=img_url, price=prod.price, in_stock=in_stock, created_at=row.created_at))
+    return WishlistOut(items=items)
+
+@router.post("/wishlist/items/{product_id}", response_model=WishlistOut)
+def add_wishlist_item(
+    product_id: int,
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    if not customer_user and not x_guest_id:
+        raise HTTPException(status_code=400, detail="Guest identifier is required.")
+    prod = db.query(Product).filter(Product.id == product_id).first()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found")
+    if customer_user:
+        existing = db.query(Wishlist).filter(Wishlist.user_id == customer_user.id, Wishlist.product_id == product_id).first()
+        if not existing:
+            db.add(Wishlist(user_id=customer_user.id, product_id=product_id))
+    else:
+        existing = db.query(Wishlist).filter(Wishlist.guest_id == x_guest_id, Wishlist.product_id == product_id).first()
+        if not existing:
+            db.add(Wishlist(user_id=None, guest_id=x_guest_id, product_id=product_id))
+    db.commit()
+    return get_wishlist(x_guest_id=x_guest_id, current_user=current_user, current_customer=current_customer, db=db)
+
+@router.delete("/wishlist/items/{product_id}", response_model=WishlistOut)
+def remove_wishlist_item(
+    product_id: int,
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    if customer_user:
+        row = db.query(Wishlist).filter(Wishlist.user_id == customer_user.id, Wishlist.product_id == product_id).first()
+    else:
+        row = db.query(Wishlist).filter(Wishlist.guest_id == x_guest_id, Wishlist.product_id == product_id).first()
+    if row:
+        db.delete(row)
+        db.commit()
+    return get_wishlist(x_guest_id=x_guest_id, current_user=current_user, current_customer=current_customer, db=db)
+
+@router.post("/wishlist/merge", response_model=WishlistOut)
+def merge_wishlist(
+    merge: WishlistMergeIn,
+    x_guest_id: str = Header("guest-server", alias="X-Guest-Id"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_customer: Optional[Customer] = Depends(get_optional_current_customer),
+    db: Session = Depends(get_db)
+):
+    customer_user = resolve_customer_user(current_user, current_customer, db)
+    if not customer_user:
+        return WishlistOut(items=[])
+    guest_rows = db.query(Wishlist).filter(Wishlist.guest_id == x_guest_id).all()
+    for guest_row in guest_rows:
+        guest_row.user_id = customer_user.id
+        guest_row.guest_id = None
+    for product_id in set(merge.product_ids):
+        if not db.query(Wishlist).filter(Wishlist.user_id == customer_user.id, Wishlist.product_id == product_id).first():
+            if db.query(Product).filter(Product.id == product_id).first():
+                db.add(Wishlist(user_id=customer_user.id, product_id=product_id))
+    db.commit()
+    return get_wishlist(x_guest_id=x_guest_id, current_user=current_user, current_customer=current_customer, db=db)
 
 # ==================== ORDERS ====================
 @router.post("/orders", response_model=OrderOut)
@@ -424,6 +736,8 @@ def create_order(
     if not cart.items:
         raise HTTPException(status_code=400, detail="Cart is empty")
 
+    from app.services.settings_service import get_delivery_settings
+    delivery = get_delivery_settings(db)
     order_num = f"ORD-{uuid.uuid4().hex[:8].upper()}"
     subtotal = 0.0
 
@@ -435,7 +749,10 @@ def create_order(
         discount_amount=0.0,
         status="processing",
         payment_status="paid",
-        shipping_address=order_in.shipping_address
+        shipping_address=order_in.shipping_address,
+        delivery_min_days=delivery["delivery_min_days"],
+        delivery_max_days=delivery["delivery_max_days"],
+        delivery_estimate=delivery["delivery_estimate"],
     )
     db.add(order)
     db.flush()

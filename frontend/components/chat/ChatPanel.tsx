@@ -3,11 +3,12 @@
 import React, { useState, useEffect, useRef } from "react";
 import { 
   Sparkles, Send, Minus, X, RotateCcw, 
-  Lightbulb, Check, ChevronRight, Wand2, ShoppingBag, Heart 
+  Lightbulb, Check, ChevronRight, Wand2, ShoppingBag, Heart, MoreVertical
 } from "lucide-react";
-import { fetchApi, getSessionId } from "@/lib/api";
+import { fetchApi, getSessionId, resolveMediaUrl, handleImageError } from "@/lib/api";
 import { useCart } from "@/lib/cartContext";
 import { ProductType } from "@/components/store/ProductCard";
+import { ProductPhotoActions } from "@/components/store/ProductPhotoActions";
 
 interface ChatMessage {
   id?: string | number;
@@ -50,12 +51,9 @@ const StylistAvatar = () => (
 
 // 6 Exact Quick Prompts from the visual reference
 const QUICK_PROMPTS = [
-  "Birthday dresses under ₹2,000",
-  "Wedding outfits",
-  "College outfits",
-  "Baby pink dresses",
-  "Trending fashion",
-  "Suggest an outfit"
+  "Trending dresses",
+  "Customised for me",
+  "Check my order"
 ];
 
 // Initial demo messages matching the visual reference image exactly
@@ -152,11 +150,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onViewProductDetails,
   onLaunchTryOn,
 }) => {
-  const { addToCart, toggleWishlist, isWishlisted } = useCart();
+  const { addToCart, toggleWishlist, isWishlisted, totalItems, wishlistIds, setIsCartOpen, setIsWishlistOpen } = useCart();
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_DEMO_MESSAGES);
   const [inputText, setInputText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -166,6 +165,40 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputText).trim();
     if (!text || isLoading) return;
+
+    const normalized = text.toLowerCase().replace(/\s+/g, " ").trim();
+    const plainGreeting = /^(hi|hy|hii|hiii|hey|heyy|hello|helo|hlo|hola|good morning|good evening|good afternoon|namaste|namaskara|नमस्ते|ನಮಸ್ಕಾರ)[!.?, ]*$/.test(normalized);
+    const wellbeing = /^(how are you|how r u|how're you|how is life|how's life|kaise ho|hegiddira|namaskara hegiddira)[?.!, ]*$/.test(normalized);
+    const thanksBye = /^(thanks|thank you|thankyou|ty|ok|okay|great|nice|bye|byy|goodbye|tata)[!.?, ]*$/.test(normalized);
+    const capability = /^(who are you|what are you|what can you do|what do you do)[?.!, ]*$/.test(normalized);
+
+    if (plainGreeting || wellbeing || thanksBye || capability) {
+      const userMsg: ChatMessage = { role: "customer", content: text };
+      let reply = "Hello! Welcome to ShopSense AI. How can I help you today?";
+      if (wellbeing) reply = "I'm doing great, thank you! How can I help you today?";
+      if (thanksBye) reply = /^\s*(bye|byy|goodbye|tata)/i.test(normalized) ? "Goodbye! Thank you for visiting ShopSense AI. 😊" : "You're welcome! Let me know if you'd like to see dresses or kurtas.";
+      if (capability) reply = "I'm your ShopSense AI shop assistant. I can help you find dresses, kurtas and outfits, show your cart or wishlist, and answer shop questions.";
+      setMessages((prev) => [...prev, userMsg, { role: "assistant", content: reply }]);
+      if (!textToSend) setInputText("");
+      return;
+    }
+
+    const cartIntent = /^(cart|cort|crt|my cart|show cart|open cart)$/i.test(normalized);
+    const wishlistIntent = /^(wishlist|wish list|wihslist|wishlest|my wishlist|show wishlist|open wishlist)$/i.test(normalized);
+    if (cartIntent || wishlistIntent) {
+      const userMsg: ChatMessage = { role: "customer", content: text };
+      setMessages((prev) => [...prev, userMsg]);
+      setMessages((prev) => [...prev, {
+        role: "assistant",
+        content: cartIntent
+          ? (totalItems > 0 ? "Here is your saved cart:" : "Your cart is empty")
+          : (wishlistIds.length > 0 ? "Here is your saved wishlist:" : "Your wishlist is empty")
+      }]);
+      if (!textToSend) setInputText("");
+      if (cartIntent) setIsCartOpen(true);
+      if (wishlistIntent) setIsWishlistOpen(true);
+      return;
+    }
 
     const userMsg: ChatMessage = { role: "customer", content: text };
     setMessages((prev) => [...prev, userMsg]);
@@ -250,6 +283,27 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           >
             <Minus className="w-4 h-4 stroke-[2.2]" />
           </button>
+          <div className="relative">
+            <button
+              onClick={() => setIsMenuOpen((open) => !open)}
+              className="p-1 hover:text-gray-700 transition-colors"
+              title="Cart and wishlist"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+            {isMenuOpen && (
+              <div className="absolute right-0 top-7 z-50 w-40 bg-white border border-[#fbdbe4] rounded-xl shadow-lg p-1.5">
+                <button onClick={() => { setIsCartOpen(true); setIsMenuOpen(false); }} className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-gray-700 hover:bg-[#fff0f4] rounded-lg">
+                  <span className="flex items-center gap-2"><ShoppingBag className="w-4 h-4" /> Cart</span>
+                  <span className="min-w-5 h-5 px-1 rounded-full bg-[#e8437f] text-white flex items-center justify-center text-[10px]">{totalItems}</span>
+                </button>
+                <button onClick={() => { setIsWishlistOpen(true); setIsMenuOpen(false); }} className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-gray-700 hover:bg-[#fff0f4] rounded-lg">
+                  <span className="flex items-center gap-2"><Heart className="w-4 h-4" /> Wishlist</span>
+                  <span className="min-w-5 h-5 px-1 rounded-full bg-[#e8437f] text-white flex items-center justify-center text-[10px]">{wishlistIds.length}</span>
+                </button>
+              </div>
+            )}
+          </div>
           <button
             onClick={onClose}
             className="p-1 hover:text-gray-700 transition-colors"
@@ -276,7 +330,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </div>
 
             {/* 2. Quick Suggestion Pills matching reference */}
-            <div className="pl-13 pr-2">
+            <div className="pl-13 pr-2 space-y-2">
               <div className="grid grid-cols-2 gap-2">
                 {QUICK_PROMPTS.map((prompt, idx) => (
                   <button
@@ -288,6 +342,24 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     <span>{prompt}</span>
                   </button>
                 ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => setIsCartOpen(true)}
+                  className="text-[11px] font-semibold bg-white text-gray-800 px-3 py-2 rounded-2xl border border-[#fad2de] shadow-2xs hover:bg-[#fff0f4] flex items-center justify-center gap-2"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 text-[#d6286a]" />
+                  <span>Cart</span>
+                  <span className="min-w-5 h-5 px-1 rounded-full bg-[#e8437f] text-white flex items-center justify-center text-[10px]">{totalItems}</span>
+                </button>
+                <button
+                  onClick={() => setIsWishlistOpen(true)}
+                  className="text-[11px] font-semibold bg-white text-gray-800 px-3 py-2 rounded-2xl border border-[#fad2de] shadow-2xs hover:bg-[#fff0f4] flex items-center justify-center gap-2"
+                >
+                  <Heart className="w-3.5 h-3.5 text-[#e8437f]" />
+                  <span>Wishlist</span>
+                  <span className="min-w-5 h-5 px-1 rounded-full bg-[#e8437f] text-white flex items-center justify-center text-[10px]">{wishlistIds.length}</span>
+                </button>
               </div>
             </div>
 
@@ -333,8 +405,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             <div>
                               <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#fff0f4] mb-2">
                                 <img
-                                  src={prod.primary_image || "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=300&q=80"}
+                                  src={resolveMediaUrl(prod.primary_image)}
                                   alt={prod.name}
+                                  onError={handleImageError}
                                   className="w-full h-full object-cover"
                                 />
                                 {prod.is_trending && (
@@ -342,21 +415,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                                     🔥
                                   </div>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleWishlist(prod.id);
-                                  }}
-                                  className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-white/90 hover:bg-white flex items-center justify-center text-gray-700 shadow-2xs transition-all"
-                                  title="Wishlist"
-                                >
-                                  <Heart
-                                    className={`w-2.5 h-2.5 stroke-[1.8] ${
-                                      isWishlisted(prod.id) ? "fill-[#e8437f] text-[#e8437f]" : ""
-                                    }`}
-                                  />
-                                </button>
+                                <ProductPhotoActions
+                                  productId={prod.id}
+                                  inStock={Boolean(prod.in_stock)}
+                                  compact={true}
+                                />
                               </div>
                               <h5 className="font-sans text-[11px] font-bold text-gray-900 line-clamp-1 leading-snug">
                                 {prod.name}
@@ -373,18 +436,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                               </div>
                             </div>
 
-                            {/* View Details Button */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onViewProductDetails && onViewProductDetails(prod);
-                              }}
-                              className="mt-2 w-full py-1 text-[10px] font-bold rounded-lg bg-[#fde4eb] text-[#d6286a] hover:bg-[#fad2de] flex items-center justify-center gap-0.5 transition-colors"
-                            >
-                              <span>View Details</span>
-                              <span>→</span>
-                            </button>
+                            <div className="mt-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onViewProductDetails && onViewProductDetails(prod);
+                                }}
+                                className="py-1.5 text-[9px] font-bold rounded-lg bg-[#fde4eb] text-[#d6286a] hover:bg-[#fad2de] transition-colors"
+                              >
+                                Details
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>

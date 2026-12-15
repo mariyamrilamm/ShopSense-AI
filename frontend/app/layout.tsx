@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/lib/authContext";
 import { CartProvider } from "@/lib/cartContext";
+import { CartDrawer } from "@/components/store/CartDrawer";
+import { WishlistDrawer } from "@/components/store/WishlistDrawer";
 
 export const metadata: Metadata = {
   title: "ShopSense AI - AI-Powered Fashion Shopping & Retail Intelligence",
@@ -19,6 +21,8 @@ export default function RootLayout({
         <AuthProvider>
           <CartProvider>
             {children}
+            <CartDrawer />
+            <WishlistDrawer />
           </CartProvider>
         </AuthProvider>
       </body>

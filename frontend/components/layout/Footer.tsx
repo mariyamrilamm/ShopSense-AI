@@ -84,7 +84,9 @@ export const Footer: React.FC = () => {
             <h5 className="text-xs font-semibold uppercase tracking-wider text-gray-900 mb-4">AI Features</h5>
             <ul className="space-y-2.5 text-xs">
               <li><Link href="/outfit-creator" className="hover:text-brand-600 transition-colors">AI Outfit Creator</Link></li>
-              <li><Link href="/virtual-try-on" className="hover:text-brand-600 transition-colors">Virtual Try-On Studio</Link></li>
+              {process.env.NEXT_PUBLIC_TRY_ON_ENABLED === "true" && (
+                <li><Link href="/virtual-try-on" className="hover:text-brand-600 transition-colors">Virtual Try-On Studio</Link></li>
+              )}
               <li><Link href="/festive" className="hover:text-brand-600 transition-colors">Festival Fashion Engine</Link></li>
               <li><Link href="/wardrobe" className="hover:text-brand-600 transition-colors">Style DNA & Wardrobe</Link></li>
               <li><Link href="#products" className="hover:text-brand-600 transition-colors">Personalized Picks</Link></li>
@@ -104,7 +106,7 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
-        {/* Bottom Bar */}
+        {/* Bottom Bar  */}
         <div className="pt-8 border-t border-brand-200/50 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500 gap-4">
           <div>
             © {new Date().getFullYear()} ShopSense AI Technologies Inc. All rights reserved.

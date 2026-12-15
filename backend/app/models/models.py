@@ -36,16 +36,22 @@ class Customer(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
-    phone = Column(String(50), nullable=True)
+    name = Column(String(255), nullable=True)
+    phone = Column(String(50), nullable=True, index=True)
+    password_hash = Column(String(255), nullable=True)
+    failed_login_attempts = Column(Integer, default=0)
+    locked_until = Column(DateTime, nullable=True)
     address = Column(Text, nullable=True)
     city = Column(String(100), nullable=True)
     state = Column(String(100), nullable=True)
     postal_code = Column(String(20), nullable=True)
     country = Column(String(100), default="India")
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="customer")
     orders = relationship("Order", back_populates="customer")
+    conversations = relationship("Conversation", back_populates="customer")
 
 
 # 3. categories
@@ -99,6 +105,11 @@ class Product(Base):
     occasion = Column(String(100), default="Casual")  # Casual, Birthday, Wedding, Festival, Party, College, Work
     style_type = Column(String(100), default="Modern")  # Modern, Ethnic, Minimal, Chic, Festive
     material = Column(String(100), default="Cotton")
+    length = Column(String(100), default="Midi (44 inches)")
+    sleeves = Column(String(100), default="Full sleeves")
+    includes = Column(String(200), default="Dress only")
+    try_on_enabled = Column(Boolean, default=False)
+    garment_image = Column(String(500), nullable=True)
     rating = Column(Float, default=4.8)
     total_reviews = Column(Integer, default=12)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
@@ -205,6 +216,7 @@ class Conversation(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    customer_id = Column(Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
     session_id = Column(String(100), index=True, nullable=False)
     title = Column(String(255), default="Fashion Consultation")
     context_data = Column(JSON, default=dict)  # active filters, budget, occasion, preferences
@@ -212,6 +224,7 @@ class Conversation(Base):
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="conversations")
+    customer = relationship("Customer", back_populates="conversations")
     messages = relationship("ChatMessage", back_populates="conversation", cascade="all, delete-orphan", order_by="ChatMessage.created_at")
 
 
@@ -249,7 +262,8 @@ class Wishlist(Base):
     __tablename__ = "wishlists"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    guest_id = Column(String(100), nullable=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -263,6 +277,7 @@ class Cart(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    guest_id = Column(String(100), nullable=True, index=True)
     session_id = Column(String(100), index=True, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
@@ -293,19 +308,36 @@ class Order(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     order_number = Column(String(100), unique=True, nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    invoice_number = Column(String(100), unique=True, nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     total_amount = Column(Float, nullable=False)
+    delivery_charge = Column(Float, default=0.0, nullable=False)
     discount_amount = Column(Float, default=0.0)
-    status = Column(String(50), default="pending")  # pending, processing, shipped, delivered, cancelled
+    status = Column(String(50), default="pending")  # Placed (COD), Payment pending verification, Verified, Payment rejected
     shipping_address = Column(JSON, nullable=True)
-    payment_status = Column(String(50), default="paid")  # pending, paid, refunded
+    payment_status = Column(String(50), default="pending")  # pending, paid, refunded
+    payment_method = Column(String(50), default="cod")  # cod, upi
+    payment_screenshot = Column(String(500), nullable=True)  # file path for UPI screenshot
+    customer_name = Column(String(200), nullable=True)
+    customer_phone = Column(String(20), nullable=True)
+    chat_session_id = Column(String(100), nullable=True, index=True)
+    delivery_min_days = Column(Integer, nullable=True)
+    delivery_max_days = Column(Integer, nullable=True)
+    delivery_estimate = Column(String(100), nullable=True)
+    courier_name = Column(String(100), nullable=True)
+    tracking_id = Column(String(100), nullable=True, index=True)
+    confirmed_at = Column(DateTime, nullable=True)
+    packed_at = Column(DateTime, nullable=True)
+    shipped_at = Column(DateTime, nullable=True)
+    delivered_at = Column(DateTime, nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="orders")
     customer = relationship("Customer", back_populates="orders")
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
-    returns = relationship("Return", back_populates="order")
+    returns = relationship("Return", foreign_keys="[Return.order_id]", back_populates="order")
 
 
 # 18. order_items
@@ -326,19 +358,47 @@ class OrderItem(Base):
     returns = relationship("Return", back_populates="order_item")
 
 
-# 19. returns
+# 19. returns (Return & Replacement Requests)
 class Return(Base):
     __tablename__ = "returns"
 
     id = Column(Integer, primary_key=True, index=True)
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
     order_item_id = Column(Integer, ForeignKey("order_items.id"), nullable=False)
+    customer_id = Column(Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True)
+    request_type = Column(String(20), default="return")  # "return" or "replace"
     reason = Column(String(255), nullable=False)
-    status = Column(String(50), default="requested")  # requested, approved, rejected, refunded
+    photo_url = Column(String(500), nullable=True)
+    replacement_product_id = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    replacement_variant_id = Column(Integer, ForeignKey("product_variants.id", ondelete="SET NULL"), nullable=True)
+    replacement_order_id = Column(Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    delivery_person = Column(String(150), nullable=True)
+    rejection_reason = Column(String(255), nullable=True)
+    status = Column(String(50), default="Return requested")  # Return requested, Approved, Picked up, Refunded, Rejected
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    order = relationship("Order", foreign_keys=[order_id], back_populates="returns")
+    order_item = relationship("OrderItem", back_populates="returns")
+    customer = relationship("Customer")
+    replacement_product = relationship("Product", foreign_keys=[replacement_product_id])
+    replacement_variant = relationship("ProductVariant", foreign_keys=[replacement_variant_id])
+    replacement_order = relationship("Order", foreign_keys=[replacement_order_id])
+    history = relationship("ReturnRequestHistory", back_populates="return_request", cascade="all, delete-orphan", order_by="ReturnRequestHistory.created_at")
+
+
+class ReturnRequestHistory(Base):
+    __tablename__ = "return_request_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    return_id = Column(Integer, ForeignKey("returns.id", ondelete="CASCADE"), nullable=False, index=True)
+    from_status = Column(String(50), nullable=True)
+    to_status = Column(String(50), nullable=False)
+    changed_by = Column(String(50), default="system")  # customer, admin, system
+    note = Column(String(500), nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
-    order = relationship("Order", back_populates="returns")
-    order_item = relationship("OrderItem", back_populates="returns")
+    return_request = relationship("Return", back_populates="history")
 
 
 # 20. festivals
@@ -493,3 +553,12 @@ class AdminAction(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     admin = relationship("User", back_populates="admin_actions")
+
+
+# 29. app_settings (Configurable Platform Settings)
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    key = Column(String(100), primary_key=True, index=True)
+    value = Column(Text, nullable=False)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)

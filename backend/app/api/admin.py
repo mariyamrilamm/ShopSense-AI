@@ -1,13 +1,15 @@
+import re
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.database.connection import get_db
 from app.models.models import (
     User, Order, OrderItem, Product, ProductVariant, Inventory,
     DemandScore, PriceRecommendation, AdminAction, PurchaseOrder, PurchaseOrderItem,
-    Conversation, ChatMessage
+    Conversation, ChatMessage, Wishlist, Cart, CartItem, Customer
 )
 from app.schemas.schemas import (
     AdminAnalyticsOut, DemandScoreOut, RestockSuggestionOut,
@@ -25,8 +27,34 @@ def get_analytics(
     current_admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db)
 ):
+    now = datetime.utcnow()
+
+    # 7 days sales
+    sales_7d = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=7)
+    ).scalar() or 0.0
+    orders_7d = db.query(func.count(Order.id)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=7)
+    ).scalar() or 0
+
+    # 30 days sales (1 month)
+    sales_30d = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=30)
+    ).scalar() or 0.0
+    orders_30d = db.query(func.count(Order.id)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=30)
+    ).scalar() or 0
+
+    # 1 year sales (365 days)
+    sales_1y = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=365)
+    ).scalar() or 0.0
+    orders_1y = db.query(func.count(Order.id)).filter(
+        Order.payment_status == "paid", Order.created_at >= now - timedelta(days=365)
+    ).scalar() or 0
+
     total_sales = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(Order.payment_status == "paid").scalar() or 0.0
-    total_orders = db.query(func.count(Order.id)).scalar() or 0
+    total_orders = db.query(func.count(Order.id)).filter(Order.payment_status == "paid").scalar() or 0
     total_products = db.query(func.count(Product.id)).filter(Product.is_active == True).scalar() or 0
     total_customers = db.query(func.count(User.id)).filter(User.role == "customer").scalar() or 0
 
@@ -70,19 +98,42 @@ def get_analytics(
         {"day": "Sun", "sales": 89000, "orders": 40},
     ]
 
-    # Best selling products
-    best_prods = db.query(Product).order_by(Product.total_reviews.desc()).limit(5).all()
+    # Best selling products from real OrderItem records
+    best_seller_rows = db.query(
+        OrderItem.product_id,
+        func.sum(OrderItem.quantity).label("units_sold"),
+        func.sum(OrderItem.total_price).label("revenue")
+    ).join(Order, Order.id == OrderItem.order_id).filter(
+        Order.payment_status == "paid"
+    ).group_by(OrderItem.product_id).order_by(func.sum(OrderItem.quantity).desc()).limit(5).all()
+
     best_sellers = []
-    for p in best_prods:
-        best_sellers.append({
-            "id": p.id,
-            "name": p.name,
-            "sku": p.sku,
-            "category": p.category.name if p.category else "",
-            "price": p.price,
-            "units_sold": p.total_reviews * 3,
-            "revenue": round(p.price * p.total_reviews * 3, 2)
-        })
+    for row in best_seller_rows:
+        prod = db.query(Product).filter(Product.id == row.product_id).first()
+        if prod:
+            best_sellers.append({
+                "id": prod.id,
+                "name": prod.name,
+                "sku": prod.sku,
+                "category": prod.category.name if prod.category else "",
+                "price": prod.price,
+                "units_sold": int(row.units_sold),
+                "revenue": round(float(row.revenue), 2)
+            })
+
+    # Fallback to reviews if order items are empty
+    if not best_sellers:
+        best_prods = db.query(Product).order_by(Product.total_reviews.desc()).limit(5).all()
+        for p in best_prods:
+            best_sellers.append({
+                "id": p.id,
+                "name": p.name,
+                "sku": p.sku,
+                "category": p.category.name if p.category else "",
+                "price": p.price,
+                "units_sold": p.total_reviews * 3,
+                "revenue": round(p.price * p.total_reviews * 3, 2)
+            })
 
     # Slow moving products
     slow_movers = DemandIntelligenceService.get_unsold_stock_rescue(db)
@@ -96,11 +147,32 @@ def get_analytics(
         {"category": "Handbags", "growth": "+12.4%", "share": 8},
     ]
 
+    wishlisted_rows = db.query(Wishlist.product_id, func.count(Wishlist.id).label("count")).group_by(Wishlist.product_id).order_by(func.count(Wishlist.id).desc()).limit(5).all()
+    most_wishlisted = []
+    for row in wishlisted_rows:
+        prod = db.query(Product).filter(Product.id == row.product_id).first()
+        if prod:
+            most_wishlisted.append({"id": prod.id, "name": prod.name, "count": int(row.count)})
+
+    cart_rows = db.query(CartItem.product_id, func.sum(CartItem.quantity).label("count")).group_by(CartItem.product_id).order_by(func.sum(CartItem.quantity).desc()).limit(5).all()
+    most_added_to_cart = []
+    for row in cart_rows:
+        prod = db.query(Product).filter(Product.id == row.product_id).first()
+        if prod:
+            most_added_to_cart.append({"id": prod.id, "name": prod.name, "count": int(row.count or 0)})
+
+    sales_by_period = {
+        "7d": {"label": "Last 7 Days", "sales": round(sales_7d, 2), "orders": orders_7d},
+        "30d": {"label": "1 Month", "sales": round(sales_30d, 2), "orders": orders_30d},
+        "1y": {"label": "1 Year", "sales": round(sales_1y, 2), "orders": orders_1y},
+        "all": {"label": "All Time", "sales": round(total_sales, 2), "orders": total_orders}
+    }
+
     return {
-        "total_sales": round(total_sales + 142000.0, 2),  # Reflects aggregate store volume
-        "total_orders": total_orders + 78,
+        "total_sales": round(total_sales, 2),
+        "total_orders": total_orders,
         "total_products": total_products,
-        "total_customers": total_customers + 142,
+        "total_customers": total_customers,
         "low_stock_count": low_stock,
         "out_of_stock_count": out_of_stock,
         "demand_opportunities_count": demand_opps,
@@ -108,8 +180,187 @@ def get_analytics(
         "sales_vs_predicted": sales_vs_pred,
         "best_sellers": best_sellers,
         "slow_moving": slow_movers[:4],
-        "trending_categories": trending_cats
+        "trending_categories": trending_cats,
+        "most_wishlisted": most_wishlisted,
+        "most_added_to_cart": most_added_to_cart,
+        "sales_by_period": sales_by_period
     }
+
+@router.get("/products/{product_id}/wishlists")
+def get_product_wishlist_customers(
+    product_id: int,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    rows = db.query(Wishlist).filter(Wishlist.product_id == product_id).order_by(Wishlist.created_at.desc()).all()
+    report = []
+    for row in rows:
+        customer = db.query(Customer).filter(Customer.user_id == row.user_id).first()
+        if customer:
+            customer_name = customer.name or row.user.full_name
+            phone = customer.phone
+        else:
+            customer_name = "Guest"
+            phone = "-"
+        report.append({
+            "customer_name": customer_name,
+            "phone": phone,
+            "quantity": 1,
+            "date": row.created_at.isoformat() if row.created_at else None,
+        })
+    return report
+
+@router.get("/products/{product_id}/carts")
+def get_product_cart_customers(
+    product_id: int,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    rows = db.query(CartItem).filter(CartItem.product_id == product_id).order_by(CartItem.added_at.desc()).all()
+    report = []
+    for row in rows:
+        cart = row.cart
+        if cart.user_id:
+            customer = db.query(Customer).filter(Customer.user_id == cart.user_id).first()
+            if customer:
+                customer_name = customer.name or cart.user.full_name
+                phone = customer.phone
+            else:
+                customer_name = cart.user.full_name if cart.user else "Guest"
+                phone = "-"
+        else:
+            customer_name = "Guest"
+            phone = "-"
+        variant = row.variant
+        report.append({
+            "customer_name": customer_name,
+            "phone": phone,
+            "quantity": row.quantity,
+            "size": variant.size if variant else None,
+            "date": row.added_at.isoformat() if row.added_at else None,
+        })
+    return report
+
+@router.get("/carts-wishlists")
+def get_carts_and_wishlists(
+    not_ordered: bool = False,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    carts = db.query(Cart).filter(Cart.user_id.isnot(None)).order_by(Cart.updated_at.desc()).all()
+    report = []
+
+    for cart in carts:
+        if not cart.items:
+            continue
+        if not_ordered:
+            already_ordered = db.query(Order).filter(Order.user_id == cart.user_id).first()
+            if already_ordered:
+                continue
+
+        user = cart.user
+        customer = db.query(Customer).filter(Customer.user_id == cart.user_id).first()
+        if not customer:
+            continue
+
+        items = []
+        for item in cart.items:
+            variant = item.variant
+            items.append({
+                "product_id": item.product_id,
+                "name": item.product.name,
+                "quantity": item.quantity,
+                "size": variant.size if variant else None,
+                "date": item.added_at.isoformat() if item.added_at else None,
+            })
+
+        wishlisted = db.query(Wishlist).filter(Wishlist.user_id == cart.user_id).all()
+        wishlist_items = [{"product_id": row.product_id, "name": row.product.name, "date": row.created_at.isoformat()} for row in wishlisted]
+
+        report.append({
+            "customer_name": customer.name or user.full_name,
+            "phone": customer.phone,
+            "cart_items": items,
+            "wishlist_items": wishlist_items,
+            "cart_updated_at": cart.updated_at.isoformat() if cart.updated_at else None,
+        })
+
+    return report
+
+@router.get("/carts-wishlists/wishlists")
+def get_wishlist_report(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    rows = db.query(Wishlist).order_by(Wishlist.created_at.desc()).all()
+    report = []
+    for row in rows:
+        customer = db.query(Customer).filter(Customer.user_id == row.user_id).first() if row.user_id else None
+        if customer:
+            customer_name = customer.name or row.user.full_name
+            phone = customer.phone
+        elif row.user:
+            customer_name = row.user.full_name
+            phone = "-"
+        else:
+            customer_name = "Guest"
+            phone = "-"
+        product = row.product
+        image = product.images[0].image_url if product.images else None
+        report.append({
+            "customer_name": customer_name,
+            "phone": phone,
+            "product_id": product.id,
+            "product_name": product.name,
+            "product_image": image,
+            "size": None,
+            "quantity": 1,
+            "date": row.created_at.isoformat() if row.created_at else None,
+        })
+    return report
+
+@router.get("/carts-wishlists/carts")
+def get_cart_report(
+    not_ordered: bool = False,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    rows = db.query(CartItem).join(Cart, Cart.id == CartItem.cart_id).order_by(CartItem.added_at.desc()).all()
+    report = []
+    for row in rows:
+        cart = row.cart
+        if not cart:
+            continue
+        if not_ordered and cart.user_id:
+            already_ordered = db.query(Order).filter(Order.user_id == cart.user_id).first()
+            if already_ordered:
+                continue
+
+        customer = db.query(Customer).filter(Customer.user_id == cart.user_id).first() if cart.user_id else None
+        if customer:
+            customer_name = customer.name or cart.user.full_name
+            phone = customer.phone
+        elif cart.user:
+            customer_name = cart.user.full_name
+            phone = "-"
+        else:
+            customer_name = "Guest"
+            phone = "-"
+
+        product = row.product
+        image = product.images[0].image_url if product.images else None
+        variant = row.variant
+        report.append({
+            "customer_name": customer_name,
+            "phone": phone,
+            "product_id": product.id,
+            "product_name": product.name,
+            "product_image": image,
+            "size": variant.size if variant else None,
+            "quantity": row.quantity,
+            "date": row.added_at.isoformat() if row.added_at else None,
+        })
+    return report
 
 # ==================== DEMAND PREDICTION ENGINE ====================
 @router.get("/demand", response_model=List[DemandScoreOut])
@@ -125,7 +376,7 @@ def get_demand_scores(
     out = []
     for s in scores:
         p = s.product
-        if not p:
+        if not p or not p.is_active:
             continue
         out.append(DemandScoreOut(
             id=s.id,
@@ -140,9 +391,12 @@ def get_demand_scores(
             purchase_score=s.purchase_score,
             unmet_demand_score=s.unmet_demand_score,
             composite_demand_score=s.composite_demand_score,
+            score=round(s.composite_demand_score, 1),
             demand_level=s.demand_level,
             trend_direction=s.trend_direction
         ))
+    REAL_IDS = {1, 2, 3, 4, 5, 6, 7, 33}
+    out.sort(key=lambda x: (0 if x.product_id in REAL_IDS else 1, -x.composite_demand_score))
     return out
 
 # ==================== INVENTORY MANAGEMENT ====================
@@ -156,7 +410,7 @@ def get_inventory_details(
     for v in variants:
         p = v.product
         inv = v.inventory
-        if not inv:
+        if not inv or not p or not p.is_active:
             continue
         results.append({
             "variant_id": v.id,
@@ -222,17 +476,20 @@ def get_pricing_suggestions(
     out = []
     for idx, r in enumerate(recs):
         out.append(PriceSuggestionOut(
-            id=idx + 1,
+            id=r.get("id") or (idx + 1),
             product_id=r["product_id"],
             product_name=r["product_name"],
+            sku=r.get("sku"),
             current_price=r["current_price"],
             recommended_price=r["recommended_price"],
-            suggested_discount_percent=r["suggested_discount_percent"],
+            suggested_discount_percent=r.get("suggested_discount_percent", 0.0),
             reason=r["reason"],
             action_type=r["action_type"],
-            expected_margin_impact=r["expected_margin_impact"],
-            status=r["status"]
+            expected_margin_impact=r.get("expected_margin_impact", 0.0),
+            status=r.get("status", "pending")
         ))
+    REAL_IDS = {1, 2, 3, 4, 5, 6, 7, 33}
+    out.sort(key=lambda x: (0 if x.product_id in REAL_IDS else 1, x.product_id))
     return out
 
 # ==================== BUYER ADVISOR ====================
@@ -257,7 +514,7 @@ def approve_admin_action(
 ):
     """
     Part 8 D & Part 9 C/D:
-    Restocking and price changes require explicit admin approval.
+    Restocking and price changes require explicit admin approval or rejection.
     Logs to admin_actions audit log.
     """
     if approval.action_type == "RESTOCK_APPROVED":
@@ -287,10 +544,26 @@ def approve_admin_action(
             raise HTTPException(status_code=404, detail="Product not found")
 
         old_price = prod.price
-        new_price = approval.custom_value if approval.custom_value else prod.price
+        new_price = float(approval.custom_value) if approval.custom_value is not None else prod.price
         prod.price = new_price
         if prod.original_price > 0:
             prod.discount_percent = round((prod.original_price - new_price) / prod.original_price * 100, 1)
+
+        # Update recommendation in PriceRecommendation table
+        from app.models.models import PriceRecommendation
+        rec = db.query(PriceRecommendation).filter(
+            PriceRecommendation.product_id == prod.id
+        ).order_by(PriceRecommendation.id.desc()).first()
+        if rec:
+            rec.status = "approved"
+            rec.current_price = new_price
+            rec.recommended_price = new_price
+            rec.action_type = "UNCHANGED"
+            rec.reason = f"Price approved at ₹{new_price:,.0f}."
+
+        # Clear AI orchestrator cache so chatbot uses new price immediately!
+        from app.agents.orchestrator import _CACHE
+        _CACHE.clear()
 
         db.add(AdminAction(
             admin_id=current_admin.id,
@@ -300,7 +573,33 @@ def approve_admin_action(
             details={"old_price": old_price, "new_price": new_price, "notes": approval.notes}
         ))
         db.commit()
-        return {"message": f"Price for '{prod.name}' updated from ₹{old_price} to ₹{new_price}."}
+        return {"message": f"Price for '{prod.name}' updated from ₹{old_price:,.0f} to ₹{new_price:,.0f}. Customer chat now reflects this price."}
+
+    elif approval.action_type == "PRICE_REJECTED":
+        prod = db.query(Product).filter(Product.id == approval.target_id).first()
+        if not prod:
+            raise HTTPException(status_code=404, detail="Product not found")
+
+        # Update recommendation in PriceRecommendation table
+        from app.models.models import PriceRecommendation
+        rec = db.query(PriceRecommendation).filter(
+            PriceRecommendation.product_id == prod.id
+        ).order_by(PriceRecommendation.id.desc()).first()
+        if rec:
+            rec.status = "rejected"
+            rec.recommended_price = prod.price
+            rec.action_type = "UNCHANGED"
+            rec.reason = f"Price recommendation rejected. Old price maintained at ₹{prod.price:,.0f}."
+
+        db.add(AdminAction(
+            admin_id=current_admin.id,
+            action_type="PRICE_REJECTED",
+            target_entity="product",
+            target_id=prod.id,
+            details={"current_price": prod.price, "notes": approval.notes}
+        ))
+        db.commit()
+        return {"message": f"Price recommendation for '{prod.name}' rejected. Current price kept at ₹{prod.price:,.0f}."}
 
     raise HTTPException(status_code=400, detail="Invalid action type")
 
@@ -328,23 +627,229 @@ def get_admin_chats(
     convs = db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
     results = []
     for c in convs:
+        if c.session_id and c.session_id.startswith("test-"):
+            continue
+
         msgs = [{
             "id": m.id,
             "role": m.role,
             "content": m.content,
             "tool_calls": m.tool_calls,
             "metadata": m.metadata_json,
-            "created_at": m.created_at.strftime("%Y-%m-%d %H:%M:%S") if m.created_at else None
+            "path": (m.metadata_json or {}).get("path") if (m.metadata_json and "path" in m.metadata_json) else ("rules" if m.role != "customer" else None),
+            "created_at": m.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if m.created_at else None
         } for m in c.messages]
+
+        if len(msgs) == 0:
+            continue
+
+        # Determine customer name or phone if provided
+        customer_display = "Customer"
+        context_data = c.context_data or {}
+        name = context_data.get("customer_name") or context_data.get("name")
+        phone = context_data.get("customer_phone") or context_data.get("phone")
+
+        user_phone = getattr(c.user, "phone", None) if c.user else None
+        if c.customer and (c.customer.name or c.customer.phone):
+            cust_name = c.customer.name or "Customer"
+            customer_display = f"{cust_name} ({c.customer.phone})" if c.customer.phone else cust_name
+        elif c.user and c.user.full_name and c.user.email != "chat-orders@shopsense.ai":
+            customer_display = c.user.full_name
+            if user_phone:
+                customer_display += f" ({user_phone})"
+        elif name and phone:
+            customer_display = f"{name} ({phone})"
+        elif name:
+            customer_display = name
+        elif phone:
+            customer_display = f"Customer ({phone})"
+        else:
+            for m in c.messages:
+                if m.role == "customer":
+                    phone_match = re.search(r'\b([6-9]\d{9})\b', m.content or "")
+                    if phone_match:
+                        customer_display = f"Customer ({phone_match.group(1)})"
+                        break
+
+        # Check conversation replies for path
+        has_ai = any(m.get("path") == "ai" for m in msgs)
+        has_rules = any(m.get("path") == "rules" for m in msgs)
+        summary_path = "ai" if has_ai else ("rules" if has_rules else None)
+
         results.append({
             "id": c.id,
             "session_id": c.session_id,
             "user_id": c.user_id,
-            "user_name": c.user.full_name if c.user else "Instagram Customer",
-            "user_email": c.user.email if c.user else "Anonymous Visitor",
+            "user_name": customer_display,
+            "user_email": c.user.email if c.user else None,
             "message_count": len(msgs),
-            "updated_at": c.updated_at.strftime("%Y-%m-%d %H:%M:%S") if c.updated_at else None,
-            "created_at": c.created_at.strftime("%Y-%m-%d %H:%M:%S") if c.created_at else None,
+            "summary_path": summary_path,
+            "date": c.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.updated_at else (c.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.created_at else None),
+            "updated_at": c.updated_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.updated_at else None,
+            "created_at": c.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if c.created_at else None,
             "messages": msgs
         })
     return results
+
+
+# ==================== ADMIN APP SETTINGS ====================
+class SettingsUpdateIn(BaseModel):
+    owner_contact_email: Optional[str] = None
+    delivery_min_days: Optional[int] = None
+    delivery_max_days: Optional[int] = None
+    return_window_days: Optional[int] = None
+    pickup_days: Optional[int] = None
+    shop_name: Optional[str] = None
+    shop_address: Optional[str] = None
+    shop_phone: Optional[str] = None
+    gst_number: Optional[str] = None
+    delivery_charge: Optional[float] = None
+
+@router.get("/settings")
+def get_admin_settings(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    from app.services.settings_service import get_setting, get_delivery_settings, get_return_settings, get_shop_settings
+    delivery = get_delivery_settings(db)
+    ret_settings = get_return_settings(db)
+    shop = get_shop_settings(db)
+    return {
+        "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com"),
+        **delivery,
+        **ret_settings,
+        **shop,
+    }
+
+@router.put("/settings")
+def update_admin_settings(
+    settings_in: SettingsUpdateIn,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    from app.services.settings_service import (
+        get_setting, set_setting, get_delivery_settings, set_delivery_settings,
+        get_return_settings, set_return_settings, get_shop_settings, set_shop_settings
+    )
+    from app.agents.orchestrator import _CACHE
+    if settings_in.owner_contact_email is not None:
+        email = settings_in.owner_contact_email.strip()
+        if not email or "@" not in email:
+            raise HTTPException(status_code=400, detail="Invalid email address.")
+        set_setting(db, "owner_contact_email", email)
+        _CACHE.clear()
+
+    if settings_in.delivery_min_days is not None or settings_in.delivery_max_days is not None:
+        current_delivery = get_delivery_settings(db)
+        min_days = settings_in.delivery_min_days if settings_in.delivery_min_days is not None else current_delivery["delivery_min_days"]
+        max_days = settings_in.delivery_max_days if settings_in.delivery_max_days is not None else current_delivery["delivery_max_days"]
+        if min_days < 1 or max_days < 1:
+            raise HTTPException(status_code=400, detail="Delivery days must be at least 1.")
+        if max_days < min_days:
+            raise HTTPException(status_code=400, detail="Maximum delivery days must be greater than or equal to minimum delivery days.")
+        if max_days > 90:
+            raise HTTPException(status_code=400, detail="Maximum delivery days cannot exceed 90.")
+        set_delivery_settings(db, min_days, max_days)
+        _CACHE.clear()
+
+    if settings_in.return_window_days is not None or settings_in.pickup_days is not None:
+        curr_ret = get_return_settings(db)
+        win_days = settings_in.return_window_days if settings_in.return_window_days is not None else curr_ret["return_window_days"]
+        pick_days = settings_in.pickup_days if settings_in.pickup_days is not None else curr_ret["pickup_days"]
+        if win_days < 1 or win_days > 90:
+            raise HTTPException(status_code=400, detail="Return window days must be between 1 and 90.")
+        if pick_days < 1 or pick_days > 30:
+            raise HTTPException(status_code=400, detail="Pickup days must be between 1 and 30.")
+        set_return_settings(db, win_days, pick_days)
+        _CACHE.clear()
+
+    if any(
+        val is not None
+        for val in (
+            settings_in.shop_name,
+            settings_in.shop_address,
+            settings_in.shop_phone,
+            settings_in.gst_number,
+            settings_in.delivery_charge,
+        )
+    ):
+        if settings_in.delivery_charge is not None and settings_in.delivery_charge < 0:
+            raise HTTPException(status_code=400, detail="Delivery charge cannot be negative.")
+        set_shop_settings(
+            db,
+            shop_name=settings_in.shop_name,
+            shop_address=settings_in.shop_address,
+            shop_phone=settings_in.shop_phone,
+            gst_number=settings_in.gst_number,
+            delivery_charge=settings_in.delivery_charge,
+        )
+        _CACHE.clear()
+
+    delivery = get_delivery_settings(db)
+    ret_settings = get_return_settings(db)
+    shop = get_shop_settings(db)
+    return {
+        "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com"),
+        **delivery,
+        **ret_settings,
+        **shop,
+    }
+
+
+# ==================== SALES INVOICES ====================
+@router.get("/invoices")
+def list_sales_invoices(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Order).order_by(Order.created_at.desc())
+
+    # Convert IST YYYY-MM-DD filters to UTC bounds (IST = UTC+5:30)
+    if start_date:
+        try:
+            ist_start = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            utc_start = ist_start - timedelta(hours=5, minutes=30)
+            query = query.filter(Order.created_at >= utc_start)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid start_date format (expected YYYY-MM-DD).")
+
+    if end_date:
+        try:
+            ist_end = datetime.strptime(end_date.strip(), "%Y-%m-%d") + timedelta(days=1)
+            utc_end = ist_end - timedelta(hours=5, minutes=30)
+            query = query.filter(Order.created_at < utc_end)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid end_date format (expected YYYY-MM-DD).")
+
+    orders = query.all()
+    invoices = []
+    for o in orders:
+        invoices.append({
+            "order_id": o.id,
+            "order_number": o.order_number,
+            "invoice_number": o.invoice_number or f"SSAI-INV-{o.id:06d}",
+            "created_at": o.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if o.created_at else None,
+            "customer_name": o.customer_name or "Customer",
+            "customer_phone": o.customer_phone or "",
+            "total_amount": float(o.total_amount or 0.0),
+            "delivery_charge": float(getattr(o, "delivery_charge", 0.0) or 0.0),
+            "status": o.status,
+            "payment_method": o.payment_method,
+            "payment_status": o.payment_status,
+        })
+    return {"total": len(invoices), "invoices": invoices}
+
+
+@router.get("/invoices/{order_id}")
+def get_admin_invoice(
+    order_id: int,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.api.chat_orders import build_invoice_payload
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return build_invoice_payload(order, db)

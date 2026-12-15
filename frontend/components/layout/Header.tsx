@@ -14,7 +14,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onSearchSubmit, onOpenAuthModal }) => {
-  const { totalItems, wishlistIds, setIsCartOpen } = useCart();
+  const { totalItems, wishlistIds, setIsCartOpen, setIsWishlistOpen } = useCart();
   const { user, isAdmin } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearchInput, setShowSearchInput] = useState(false);
@@ -92,12 +92,14 @@ export const Header: React.FC<HeaderProps> = ({ onSearchSubmit, onOpenAuthModal 
               AI Stylist
             </Link>
 
-            <Link
-              href="/virtual-try-on"
-              className="text-[13px] font-medium text-gray-700 hover:text-[#d6286a] transition-colors"
-            >
-              Virtual Try-On
-            </Link>
+            {process.env.NEXT_PUBLIC_TRY_ON_ENABLED === "true" && (
+              <Link
+                href="/virtual-try-on"
+                className="text-[13px] font-medium text-gray-700 hover:text-[#d6286a] transition-colors"
+              >
+                Virtual Try-On
+              </Link>
+            )}
 
             <Link
               href="/festive"
@@ -147,8 +149,8 @@ export const Header: React.FC<HeaderProps> = ({ onSearchSubmit, onOpenAuthModal 
             )}
 
             {/* Wishlist */}
-            <Link
-              href="#products"
+            <button
+              onClick={() => setIsWishlistOpen(true)}
               className="relative text-gray-800 hover:text-[#d6286a] transition-colors p-1"
               title="Wishlist"
             >
@@ -158,9 +160,9 @@ export const Header: React.FC<HeaderProps> = ({ onSearchSubmit, onOpenAuthModal 
                   {wishlistIds.length}
                 </span>
               )}
-            </Link>
+            </button>
 
-            {/* Shopping Bag with badge '2' as shown in the reference image */}
+            {/* Shopping Bag */}
             <button
               onClick={() => setIsCartOpen(true)}
               className="relative text-gray-800 hover:text-[#d6286a] transition-colors p-1"
@@ -168,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({ onSearchSubmit, onOpenAuthModal 
             >
               <ShoppingBag className="w-5 h-5 stroke-[1.8]" />
               <span className="absolute -top-1.5 -right-1.5 bg-[#e8437f] text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold shadow-xs">
-                {totalItems > 0 ? totalItems : "2"}
+                {totalItems}
               </span>
             </button>
 
@@ -203,7 +205,9 @@ export const Header: React.FC<HeaderProps> = ({ onSearchSubmit, onOpenAuthModal 
           <Link href="#products" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm text-gray-700">Products</Link>
           <Link href="#collections" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm text-gray-700">Collections</Link>
           <Link href="/outfit-creator" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm text-gray-700">AI Stylist</Link>
-          <Link href="/virtual-try-on" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm text-gray-700">Virtual Try-On</Link>
+          {process.env.NEXT_PUBLIC_TRY_ON_ENABLED === "true" && (
+            <Link href="/virtual-try-on" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm text-gray-700">Virtual Try-On</Link>
+          )}
           <Link href="/festive" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm text-gray-700">Festive Fashion</Link>
           <Link href="/wardrobe" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm text-gray-700">My Style</Link>
           <Link href="/admin" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-sm font-bold text-brand-600">Admin Intelligence Dashboard →</Link>
