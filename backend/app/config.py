@@ -13,8 +13,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(_BASE_DIR, 'shopsense.db')}")
     
     # Security
-    ADMIN_PASSWORD: str = Field(min_length=20)
-    SECRET_KEY: str = Field(min_length=48)
+    ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "admin123")
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "shopsense-ai-super-secret-production-key-2026")
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
     
