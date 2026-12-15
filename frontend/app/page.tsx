@@ -38,6 +38,17 @@ export interface LightboxData {
   isLoadingDetails?: boolean;
 }
 
+// Feature flag: Virtual Try-On is hidden by default (TRY_ON_ENABLED=false)
+const TRY_ON_ENABLED = process.env.NEXT_PUBLIC_TRY_ON_ENABLED === "true";
+
+export interface LightboxData {
+  imageUrl: string;
+  name: string;
+  price?: number;
+  product?: ProductCardData;
+  isLoadingDetails?: boolean;
+}
+
 export interface ProductCardData {
   id: number;
   name: string;

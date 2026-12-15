@@ -265,6 +265,10 @@ class ImageSearchIn(BaseModel):
     image_data: str
     session_id: Optional[str] = "default-session"
 
+class ImageSearchIn(BaseModel):
+    image_data: str
+    session_id: Optional[str] = "default-session"
+
 class CustomiseFormIn(BaseModel):
     session_id: str
     budget: Optional[float] = None

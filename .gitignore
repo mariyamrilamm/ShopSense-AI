@@ -35,6 +35,7 @@ yarn-error.log*
 
 # Local SQLite Databases (created & seeded automatically on first start)
 *.db
+shopsense.db
 *.sqlite
 *.sqlite3
 
