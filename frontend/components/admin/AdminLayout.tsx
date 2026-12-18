@@ -7,7 +7,7 @@ import {
   LayoutDashboard, ShoppingBag, Boxes, TrendingUp, 
   DollarSign, Bot, ArrowLeft, Shield, Sparkles, MessageSquare,
   Lock, KeyRound, LogOut, AlertCircle, CheckCircle2, Eye, EyeOff,
-  PackageCheck, RotateCcw, Receipt, Heart
+  PackageCheck, RotateCcw, Receipt, Heart, Tag, Bell, BarChart3, Check, RefreshCw, Calendar
 } from "lucide-react";
 import {
   fetchApi, getAuthToken, setAdminAuthenticated, clearAdminAuthenticated,
@@ -22,10 +22,14 @@ const NAV_ITEMS = [
   { name: "Overview", href: "/admin", icon: LayoutDashboard },
   { name: "Orders", href: "/admin/orders", icon: PackageCheck },
   { name: "Sales Invoices", href: "/admin/invoices", icon: Receipt },
+  { name: "Sales Report", href: "/admin/reports", icon: Calendar },
+  { name: "Offers & Coupons", href: "/admin/offers", icon: Tag },
   { name: "Returns & Replacements", href: "/admin/returns", icon: RotateCcw },
   { name: "Products & Stock", href: "/admin/products", icon: ShoppingBag },
   { name: "Carts and Wishlists", href: "/admin/carts-wishlists", icon: Heart },
   { name: "Pricing & Demand", href: "/admin/pricing", icon: TrendingUp },
+  { name: "Negotiations", href: "/admin/negotiations", icon: DollarSign },
+  { name: "Feedback Report", href: "/admin/feedback", icon: BarChart3 },
   { name: "Owner Assistant", href: "/admin/buyer-advisor", icon: Bot },
   { name: "Customer Chats", href: "/admin/chats", icon: MessageSquare },
 ];
@@ -42,6 +46,66 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
     backend: true,
     gemini: true,
   });
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [showNotifPanel, setShowNotifPanel] = useState<boolean>(false);
+  const [isCheckingStockout, setIsCheckingStockout] = useState<boolean>(false);
+  const [stockoutPopup, setStockoutPopup] = useState<string | null>(null);
+
+  const loadNotifications = async (runCheck = false) => {
+    try {
+      const res = await fetchApi<{
+        unread_count: number;
+        check_stats?: { new_alerts_created?: number };
+        notifications: any[];
+      }>(`/admin/notifications${runCheck ? "?run_check=true" : ""}`);
+      setNotifications(res?.notifications || []);
+      const uCount = res?.unread_count || 0;
+      setUnreadCount(uCount);
+      if (uCount > 0 && (runCheck || (res?.check_stats?.new_alerts_created || 0) > 0)) {
+        setStockoutPopup(`${uCount} low-stock / stock-out alert(s) need attention.`);
+      }
+    } catch {
+      // Ignore if not authenticated yet
+    }
+  };
+
+  const handleRunCheckNow = async () => {
+    setIsCheckingStockout(true);
+    try {
+      const res = await fetchApi<{
+        unread_count: number;
+        new_alerts_created: number;
+        notifications: any[];
+      }>("/admin/notifications/check", { method: "POST" });
+      setNotifications(res?.notifications || []);
+      setUnreadCount(res?.unread_count || 0);
+      setStockoutPopup(
+        res?.new_alerts_created > 0
+          ? `${res.new_alerts_created} new stock-out alert(s) created (${res.unread_count} unread).`
+          : `Stock check complete — ${res?.unread_count || 0} unread alert(s).`
+      );
+    } catch {
+      // Ignore
+    } finally {
+      setIsCheckingStockout(false);
+    }
+  };
+
+  const handleMarkNotifRead = async (id: number) => {
+    try {
+      await fetchApi(`/admin/notifications/${id}/read`, { method: "PATCH" });
+      await loadNotifications(false);
+    } catch {}
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await fetchApi("/admin/notifications/mark-all-read", { method: "POST" });
+      setStockoutPopup(null);
+      await loadNotifications(false);
+    } catch {}
+  };
 
   // Check session storage on mount
   useEffect(() => {
@@ -50,6 +114,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
       sessionStorage.removeItem("shopsense_admin_password");
       if (authFlag === "true" && getAuthToken()) {
         setIsAuthenticated(true);
+        loadNotifications(true);
       }
       setIsCheckingSession(false);
     }
@@ -87,6 +152,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
         setAdminAuthenticated();
         setAuthToken(res.access_token);
         setIsAuthenticated(true);
+        loadNotifications(true);
         setErrorMessage("");
         setPasswordInput("");
       } else {
@@ -234,6 +300,86 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Proactive Stock-Out Notification Bell */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowNotifPanel((p) => !p)}
+              className="relative p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+              title="Stock-out alerts"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {showNotifPanel && (
+              <div className="absolute right-0 top-11 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 overflow-hidden">
+                <div className="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900">
+                    Stock-Out Alerts ({unreadCount} unread)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isCheckingStockout}
+                      onClick={handleRunCheckNow}
+                      className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isCheckingStockout ? "animate-spin" : ""}`} />
+                      <span>Run check now</span>
+                    </button>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllRead}
+                        className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                  {notifications.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      No stock-out alerts right now.
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <div key={n.id} className={`p-3 text-xs space-y-1 ${n.is_read ? "bg-white opacity-65" : "bg-amber-50/50"}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-slate-900">
+                            {n.product_name} ({n.size})
+                          </div>
+                          {!n.is_read && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkNotifRead(n.id)}
+                              className="text-[10px] font-bold text-emerald-700 hover:underline flex items-center gap-0.5 shrink-0 cursor-pointer"
+                            >
+                              <Check className="w-3 h-3" /> Mark read
+                            </button>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          Stock: <strong>{n.current_stock}</strong> • Avg/day: <strong>{n.avg_daily_sales}</strong>
+                          {n.days_to_stockout !== null ? ` • Est. ${n.days_to_stockout}d left` : ""}
+                        </div>
+                        <div className="text-[11px] font-semibold text-emerald-700">
+                          Suggested restock: +{n.suggested_restock_qty} units
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <a
             href="/"
             className="flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900 font-semibold px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors"
@@ -260,6 +406,36 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
           </div>
         </div>
       </header>
+
+      {/* Proactive Stock-Out Popup Toast */}
+      {stockoutPopup && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-slate-900 text-white rounded-2xl p-4 shadow-2xl border border-amber-400/40 flex items-start gap-3 print:hidden">
+          <Bell className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <div className="text-xs space-y-1 flex-1">
+            <div className="font-bold text-amber-300">Proactive Stock Alert</div>
+            <div>{stockoutPopup}</div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNotifPanel(true);
+                  setStockoutPopup(null);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px] cursor-pointer"
+              >
+                View alerts
+              </button>
+              <button
+                type="button"
+                onClick={() => setStockoutPopup(null)}
+                className="px-2.5 py-1 rounded-lg bg-white/10 text-white text-[11px] cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Container with Sidebar */}
       <div className="flex-1 flex max-w-[1720px] w-full mx-auto">

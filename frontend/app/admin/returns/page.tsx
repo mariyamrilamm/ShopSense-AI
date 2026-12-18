@@ -29,7 +29,14 @@ interface AdminReturnRequest {
   order_id: number;
   order_number: string;
   order_total: number;
+  order_discount_amount?: number;
+  order_coupon_code?: string | null;
   payment_method: string;
+  refund_method?: string | null;
+  refund_destination?: string | null;
+  refund_status?: string | null;
+  refund_amount?: number | null;
+  refund_reference?: string | null;
   customer_name: string;
   customer_phone: string;
   original_item: {
@@ -230,6 +237,23 @@ export default function AdminReturnsPage() {
                       {req.rejection_reason && (
                         <div className="text-rose-700 font-semibold">
                           Rejection Reason: {req.rejection_reason}
+                        </div>
+                      )}
+                      {req.request_type === "return" && (
+                        <div className="pt-1.5 border-t border-slate-200 space-y-0.5 text-[11px]">
+                          <div>
+                            <span className="font-semibold text-slate-700">Refund Route: </span>
+                            <span className="font-bold text-slate-900">
+                              {req.refund_method === "original_payment" ? "Original Online/UPI Payment" : "COD → UPI / Masked Bank"}
+                            </span>
+                          </div>
+                          {req.refund_destination && (
+                            <div className="text-slate-600 font-mono">To: {req.refund_destination}</div>
+                          )}
+                          <div className="text-emerald-700 font-bold">
+                            Amount: ₹{(req.refund_amount ?? req.order_total).toLocaleString("en-IN")} • {req.refund_status || "pending"}
+                            {req.refund_reference ? ` (${req.refund_reference})` : ""}
+                          </div>
                         </div>
                       )}
                     </div>

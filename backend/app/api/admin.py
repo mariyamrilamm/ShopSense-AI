@@ -1,7 +1,7 @@
 import re
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -704,21 +704,29 @@ class SettingsUpdateIn(BaseModel):
     shop_phone: Optional[str] = None
     gst_number: Optional[str] = None
     delivery_charge: Optional[float] = None
+    negotiation_enabled: Optional[bool] = None
+    negotiation_max_discount_pct: Optional[float] = None
+    negotiation_min_order_amount: Optional[float] = None
 
 @router.get("/settings")
 def get_admin_settings(
     current_admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db)
 ):
-    from app.services.settings_service import get_setting, get_delivery_settings, get_return_settings, get_shop_settings
+    from app.services.settings_service import (
+        get_setting, get_delivery_settings, get_return_settings,
+        get_shop_settings, get_negotiation_settings
+    )
     delivery = get_delivery_settings(db)
     ret_settings = get_return_settings(db)
     shop = get_shop_settings(db)
+    neg = get_negotiation_settings(db)
     return {
         "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com"),
         **delivery,
         **ret_settings,
         **shop,
+        **neg,
     }
 
 @router.put("/settings")
@@ -729,7 +737,8 @@ def update_admin_settings(
 ):
     from app.services.settings_service import (
         get_setting, set_setting, get_delivery_settings, set_delivery_settings,
-        get_return_settings, set_return_settings, get_shop_settings, set_shop_settings
+        get_return_settings, set_return_settings, get_shop_settings, set_shop_settings,
+        get_negotiation_settings, set_negotiation_settings,
     )
     from app.agents.orchestrator import _CACHE
     if settings_in.owner_contact_email is not None:
@@ -785,14 +794,34 @@ def update_admin_settings(
         )
         _CACHE.clear()
 
+    if (
+        settings_in.negotiation_enabled is not None
+        or settings_in.negotiation_max_discount_pct is not None
+        or settings_in.negotiation_min_order_amount is not None
+    ):
+        if settings_in.negotiation_max_discount_pct is not None:
+            if settings_in.negotiation_max_discount_pct < 0 or settings_in.negotiation_max_discount_pct > 10:
+                raise HTTPException(status_code=400, detail="Maximum bargain discount must be between 0% and 10%.")
+        if settings_in.negotiation_min_order_amount is not None and settings_in.negotiation_min_order_amount < 0:
+            raise HTTPException(status_code=400, detail="Minimum order amount for bargaining cannot be negative.")
+        set_negotiation_settings(
+            db,
+            negotiation_enabled=settings_in.negotiation_enabled,
+            negotiation_max_discount_pct=settings_in.negotiation_max_discount_pct,
+            negotiation_min_order_amount=settings_in.negotiation_min_order_amount,
+        )
+        _CACHE.clear()
+
     delivery = get_delivery_settings(db)
     ret_settings = get_return_settings(db)
     shop = get_shop_settings(db)
+    neg = get_negotiation_settings(db)
     return {
         "owner_contact_email": get_setting(db, "owner_contact_email", "kudshiyakathooon@gmail.com"),
         **delivery,
         **ret_settings,
         **shop,
+        **neg,
     }
 
 
@@ -853,3 +882,210 @@ def get_admin_invoice(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found.")
     return build_invoice_payload(order, db)
+
+
+# ==================== PROACTIVE STOCK-OUT NOTIFICATIONS ====================
+def _format_notification(n) -> dict:
+    return {
+        "id": n.id,
+        "dedupe_key": n.dedupe_key,
+        "product_id": n.product_id,
+        "product_name": n.product.name if n.product else f"Product #{n.product_id}",
+        "variant_id": n.variant_id,
+        "size": n.size,
+        "current_stock": n.current_stock,
+        "avg_daily_sales": n.avg_daily_sales,
+        "days_to_stockout": n.days_to_stockout,
+        "suggested_restock_qty": n.suggested_restock_qty,
+        "is_read": n.is_read,
+        "created_at": n.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if n.created_at else None,
+    }
+
+
+@router.get("/notifications")
+def list_admin_notifications(
+    run_check: bool = False,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.models import AdminNotification
+    from app.services.proactive_service import run_stockout_check
+
+    check_stats = None
+    if run_check:
+        check_stats = run_stockout_check(db)
+
+    notifs = (
+        db.query(AdminNotification)
+        .order_by(AdminNotification.is_read.asc(), AdminNotification.created_at.desc(), AdminNotification.id.desc())
+        .limit(50)
+        .all()
+    )
+    unread_count = db.query(AdminNotification).filter(AdminNotification.is_read == False).count()
+    return {
+        "unread_count": unread_count,
+        "check_stats": check_stats,
+        "notifications": [_format_notification(n) for n in notifs],
+    }
+
+
+@router.post("/notifications/check")
+def run_admin_stockout_check_now(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.models import AdminNotification
+    from app.services.proactive_service import run_stockout_check
+
+    stats = run_stockout_check(db)
+    notifs = (
+        db.query(AdminNotification)
+        .order_by(AdminNotification.is_read.asc(), AdminNotification.created_at.desc(), AdminNotification.id.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        **stats,
+        "unread_count": stats["unread_total"],
+        "notifications": [_format_notification(n) for n in notifs],
+    }
+
+
+@router.patch("/notifications/{notif_id}/read")
+def mark_admin_notification_read(
+    notif_id: int,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.models import AdminNotification
+    notif = db.query(AdminNotification).filter(AdminNotification.id == notif_id).first()
+    if not notif:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    notif.is_read = True
+    db.commit()
+    return {"success": True, "id": notif.id}
+
+
+@router.post("/notifications/mark-all-read")
+def mark_all_admin_notifications_read(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.models import AdminNotification
+    db.query(AdminNotification).filter(AdminNotification.is_read == False).update({"is_read": True})
+    db.commit()
+    return {"success": True}
+
+
+# ==================== FEEDBACK ANALYSIS REPORT ====================
+@router.get("/feedback-report")
+def get_admin_feedback_report(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.proactive_service import generate_feedback_report
+    return generate_feedback_report(db)
+
+
+# ==================== DAILY SALES REPORT ====================
+@router.get("/reports/daily")
+def get_daily_sales_report(
+    date: Optional[str] = None,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.daily_report_service import build_daily_sales_report
+    return build_daily_sales_report(db, date)
+
+
+@router.get("/reports/daily/download")
+def download_daily_sales_report(
+    date: Optional[str] = None,
+    format: str = "csv",
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import Response
+    from app.services.daily_report_service import build_daily_sales_report, daily_report_to_csv
+    report = build_daily_sales_report(db, date)
+    if format.lower() == "csv":
+        csv_text = daily_report_to_csv(report)
+        return Response(
+            content=csv_text,
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="sales-report-{report["date"]}.csv"'},
+        )
+    raise HTTPException(status_code=400, detail="Unsupported format. Use format=csv.")
+
+
+@router.get("/reports/invoices")
+def get_combined_invoices_report(
+    date: Optional[str] = None,
+    from_date: Optional[str] = Query(None, alias="from"),
+    to_date: Optional[str] = Query(None, alias="to"),
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.services.daily_report_service import build_invoices_report
+    return build_invoices_report(db, date_str=date, from_str=from_date, to_str=to_date)
+
+
+@router.get("/reports/invoices/download")
+def download_combined_invoices_report(
+    date: Optional[str] = None,
+    from_date: Optional[str] = Query(None, alias="from"),
+    to_date: Optional[str] = Query(None, alias="to"),
+    format: str = "pdf",
+    inline: bool = False,
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import HTMLResponse
+    from app.services.daily_report_service import build_invoices_report, invoices_report_to_html
+    fmt = format.lower().strip()
+    if fmt not in ("pdf", "html"):
+        raise HTTPException(status_code=400, detail="Unsupported format. Use format=pdf or format=html.")
+    report = build_invoices_report(db, date_str=date, from_str=from_date, to_str=to_date)
+    html_text = invoices_report_to_html(report, auto_print=inline)
+    disp = "inline" if inline else "attachment"
+    safe_label = report["date"].replace(" ", "_")
+    return HTMLResponse(
+        content=html_text,
+        headers={"Content-Disposition": f'{disp}; filename="invoices-{safe_label}.html"'},
+    )
+
+
+# ==================== NEGOTIATIONS LOG ====================
+@router.get("/negotiations")
+def list_admin_negotiations(
+    current_admin: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.models import NegotiationLog
+    logs = (
+        db.query(NegotiationLog)
+        .order_by(NegotiationLog.created_at.desc(), NegotiationLog.id.desc())
+        .limit(100)
+        .all()
+    )
+    return {
+        "total": len(logs),
+        "negotiations": [
+            {
+                "id": n.id,
+                "session_id": n.session_id,
+                "customer_id": n.customer_id,
+                "customer_name": n.customer_name or "Guest",
+                "product_id": n.product_id,
+                "product_name": n.product_name or (n.product.name if n.product else None),
+                "asked_price": n.asked_price,
+                "offered_price": n.offered_price,
+                "discount_percent": n.discount_percent,
+                "discount_amount": n.discount_amount,
+                "coupon_code": n.coupon_code,
+                "status": n.status,
+                "created_at": n.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if n.created_at else None,
+            }
+            for n in logs
+        ],
+    }

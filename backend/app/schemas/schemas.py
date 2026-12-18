@@ -114,6 +114,7 @@ class ProductOut(BaseModel):
     category_name: Optional[str] = None
     price: float
     original_price: float
+    floor_price: Optional[float] = None
     discount_percent: float
     sku: str
     is_active: bool
@@ -151,6 +152,7 @@ class ProductCreate(BaseModel):
     category_id: int
     price: float
     original_price: float
+    floor_price: Optional[float] = None
     discount_percent: Optional[float] = 0.0
     sku: str
     is_trending: Optional[bool] = False
@@ -170,6 +172,7 @@ class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
     price: Optional[float] = None
     original_price: Optional[float] = None
+    floor_price: Optional[float] = None
     discount_percent: Optional[float] = None
     is_trending: Optional[bool] = None
     occasion: Optional[str] = None

@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     
     # File Uploads Local Storage Fallback
     UPLOAD_DIR: str = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
+    STOCKOUT_CHECK_INTERVAL_SECONDS: int = int(os.getenv("STOCKOUT_CHECK_INTERVAL_SECONDS", "300"))
     
     # CORS
     CORS_ORIGINS: List[str] = [

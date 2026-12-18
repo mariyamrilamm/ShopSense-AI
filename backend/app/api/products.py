@@ -125,6 +125,7 @@ def format_product_out(p: Product) -> ProductOut:
         category_name=p.category.name if p.category else "",
         price=p.price,
         original_price=p.original_price,
+        floor_price=getattr(p, "floor_price", None),
         discount_percent=p.discount_percent,
         sku=p.sku,
         is_active=p.is_active,

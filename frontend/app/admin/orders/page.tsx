@@ -45,6 +45,9 @@ interface AdminOrder {
   courier_name?: string | null;
   tracking_id?: string | null;
   payment_status?: string | null;
+  payment_channel?: string | null;
+  coupon_code?: string | null;
+  discount_amount?: number | null;
   cancel_reason?: string | null;
   created_at: string;
   items: OrderItem[];
@@ -99,7 +102,21 @@ function paymentBadge(method: string) {
 }
 
 export default function AdminOrdersPage() {
-  const [data, setData] = useState<{ total: number; pending_verification: number; orders: AdminOrder[] } | null>(null);
+  const [data, setData] = useState<{
+    total: number;
+    pending_verification: number;
+    summary?: {
+      cod_count: number;
+      cod_revenue: number;
+      cod_paid_count: number;
+      online_count: number;
+      online_revenue: number;
+      online_paid_count: number;
+      total_discount_given: number;
+    };
+    orders: AdminOrder[];
+  } | null>(null);
+  const [paymentFilter, setPaymentFilter] = useState<"all" | "cod" | "online">("all");
   const [isLoading, setIsLoading] = useState(true);
   const [expandedOrder, setExpandedOrder] = useState<number | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
@@ -242,28 +259,69 @@ export default function AdminOrdersPage() {
           </button>
         </div>
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Summary Cards (with COD vs Online Report) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
             <div className="text-xs text-slate-500 font-medium mb-1">Total Orders</div>
             <div className="text-3xl font-bold text-slate-900">{data.total}</div>
+            {data.summary && (
+              <div className="text-[11px] text-slate-500 mt-1">
+                Coupons saved: ₹{data.summary.total_discount_given.toLocaleString("en-IN")}
+              </div>
+            )}
           </div>
-          <div className="bg-amber-50 rounded-2xl border border-amber-200 p-5 shadow-sm">
-            <div className="text-xs text-amber-700 font-medium mb-1 flex items-center gap-1">
-              <AlertCircle className="w-3.5 h-3.5" /> Awaiting UPI Verification
+          <div className="bg-orange-50 rounded-2xl border border-orange-200 p-5 shadow-sm">
+            <div className="text-xs text-orange-800 font-medium mb-1">COD Orders ({data.summary?.cod_count ?? 0})</div>
+            <div className="text-2xl font-bold text-orange-800">
+              ₹{(data.summary?.cod_revenue ?? 0).toLocaleString("en-IN")}
             </div>
-            <div className="text-3xl font-bold text-amber-700">{data.pending_verification}</div>
+            <div className="text-[11px] text-orange-700 mt-1">
+              Paid on delivery: {data.summary?.cod_paid_count ?? 0}
+            </div>
+          </div>
+          <div className="bg-violet-50 rounded-2xl border border-violet-200 p-5 shadow-sm">
+            <div className="text-xs text-violet-800 font-medium mb-1">Online / UPI ({data.summary?.online_count ?? 0})</div>
+            <div className="text-2xl font-bold text-violet-800">
+              ₹{(data.summary?.online_revenue ?? 0).toLocaleString("en-IN")}
+            </div>
+            <div className="text-[11px] text-violet-700 mt-1">
+              Verified paid: {data.summary?.online_paid_count ?? 0} • Pending: {data.pending_verification}
+            </div>
           </div>
           <div className="bg-emerald-50 rounded-2xl border border-emerald-200 p-5 shadow-sm">
             <div className="text-xs text-emerald-700 font-medium mb-1">Total Revenue</div>
-            <div className="text-3xl font-bold text-emerald-700">
+            <div className="text-2xl font-bold text-emerald-700">
               ₹{data.orders.reduce((sum, o) => sum + o.total_amount, 0).toLocaleString("en-IN")}
             </div>
           </div>
         </div>
 
+        {/* COD vs Online Tabs */}
+        <div className="flex flex-wrap gap-2">
+          {(["all", "cod", "online"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setPaymentFilter(tab)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                paymentFilter === tab
+                  ? "bg-slate-900 text-white"
+                  : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {tab === "all" ? `All (${data.orders.length})` : tab === "cod" ? `COD (${data.summary?.cod_count ?? 0})` : `Online / UPI (${data.summary?.online_count ?? 0})`}
+            </button>
+          ))}
+        </div>
+
         {/* Orders List */}
-        {data.orders.length === 0 ? (
+        {(() => {
+          const visibleOrders = data.orders.filter((o) => {
+            if (paymentFilter === "cod") return (o.payment_method || "cod").toLowerCase() === "cod";
+            if (paymentFilter === "online") return ["upi", "online"].includes((o.payment_method || "").toLowerCase());
+            return true;
+          });
+          return visibleOrders.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400">
             <Package className="w-10 h-10 mx-auto mb-3 opacity-30" />
             <p className="text-sm font-medium">No orders yet</p>
@@ -271,7 +329,7 @@ export default function AdminOrdersPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {data.orders.map((order) => {
+            {visibleOrders.map((order) => {
               const isExpanded = expandedOrder === order.id;
               const isPendingVerification = order.status === "Payment pending verification";
               const item = order.items[0];
@@ -316,6 +374,11 @@ export default function AdminOrdersPage() {
                         <span>Size: <span className="font-semibold text-slate-700">{item?.size || "?"}</span></span>
                         <span>Qty: <span className="font-semibold text-slate-700">{item?.quantity || 1}</span></span>
                         <span className="font-bold text-emerald-700">₹{order.total_amount.toLocaleString("en-IN")}</span>
+                        {order.coupon_code && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono text-[10px] font-bold">
+                            {order.coupon_code} (-₹{(order.discount_amount || 0).toLocaleString("en-IN")})
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -612,7 +675,8 @@ export default function AdminOrdersPage() {
               );
             })}
           </div>
-        )}
+        );
+        })()}
       </div>
 
       {/* Lightbox */}

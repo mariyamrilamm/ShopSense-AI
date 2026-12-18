@@ -39,6 +39,8 @@ export interface InvoiceData {
   };
   items: InvoiceItem[];
   subtotal: number;
+  coupon_code?: string | null;
+  discount_amount?: number;
   delivery_charge: number;
   grand_total: number;
 }
@@ -213,6 +215,12 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
               <span>Items Subtotal</span>
               <span className="font-mono">₹{invoice.subtotal.toLocaleString("en-IN")}</span>
             </div>
+            {invoice.discount_amount && invoice.discount_amount > 0 ? (
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>Coupon Discount {invoice.coupon_code ? `(${invoice.coupon_code})` : ""}</span>
+                <span className="font-mono">-₹{invoice.discount_amount.toLocaleString("en-IN")}</span>
+              </div>
+            ) : null}
             <div className="flex justify-between text-slate-600">
               <span>Delivery Charge</span>
               <span className="font-mono">

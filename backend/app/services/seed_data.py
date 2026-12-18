@@ -4,11 +4,125 @@ from app.models.models import (
     User, Customer, Category, Supplier, Product, ProductImage,
     ProductVariant, Inventory, Festival, DemandScore, SalesForecast,
     PriceRecommendation, Order, OrderItem, Search, ChatMessage,
-    Wishlist, Cart, CartItem, CustomerPreference
+    Wishlist, Cart, CartItem, CustomerPreference, Offer, ProductReview
 )
 from app.services.auth_service import hash_password
 from app.services.auth_service import verify_password
 from app.config import settings
+
+def seed_sample_offers(db: Session):
+    """Idempotently seed sample offers/coupons without modifying existing data."""
+    now = datetime.datetime.utcnow()
+    year_end = datetime.datetime(now.year, 12, 31, 23, 59, 59)
+    desired_offers = [
+        Offer(
+            code="XMAS15",
+            title="Christmas Special 15% Off",
+            description="Celebrate Christmas with 15% off across our festive collection!",
+            discount_type="percent",
+            discount_value=15.0,
+            min_order_amount=999.0,
+            max_discount=750.0,
+            valid_from=now - datetime.timedelta(days=1),
+            valid_until=year_end,
+            usage_limit=500,
+            used_count=0,
+            is_active=True,
+            festival_tag="Christmas",
+        ),
+        Offer(
+            code="WELCOME10",
+            title="10% Off Welcome Offer",
+            description="Get 10% off (up to ₹500) on orders ₹999 and above.",
+            discount_type="percent",
+            discount_value=10.0,
+            min_order_amount=999.0,
+            max_discount=500.0,
+            valid_from=now - datetime.timedelta(days=1),
+            valid_until=now + datetime.timedelta(days=90),
+            usage_limit=500,
+            used_count=0,
+            is_active=True,
+        ),
+        Offer(
+            code="FESTIVE200",
+            title="₹200 Flat Festive Discount",
+            description="Flat ₹200 off on orders ₹2,000 and above.",
+            discount_type="flat",
+            discount_value=200.0,
+            min_order_amount=2000.0,
+            max_discount=None,
+            valid_from=now - datetime.timedelta(days=1),
+            valid_until=now + datetime.timedelta(days=60),
+            usage_limit=200,
+            used_count=0,
+            is_active=True,
+        ),
+        Offer(
+            code="EXPIRED20",
+            title="Expired 20% Promo",
+            description="Sample expired coupon for server-side validation testing.",
+            discount_type="percent",
+            discount_value=20.0,
+            min_order_amount=500.0,
+            max_discount=400.0,
+            valid_from=now - datetime.timedelta(days=30),
+            valid_until=now - datetime.timedelta(days=5),
+            usage_limit=100,
+            used_count=0,
+            is_active=True,
+        ),
+    ]
+    existing_codes = {o.code for o in db.query(Offer.code).all()}
+    added = False
+    for offer in desired_offers:
+        if offer.code not in existing_codes:
+            db.add(offer)
+            added = True
+    if added:
+        db.commit()
+
+
+def seed_sample_reviews(db: Session):
+    """Idempotently seed sample product reviews marked is_sample=True."""
+    if db.query(ProductReview).count() > 0:
+        return
+    prods = db.query(Product).order_by(Product.id.asc()).limit(5).all()
+    if not prods:
+        return
+    samples = [
+        ProductReview(
+            product_id=prods[0].id,
+            size="M",
+            rating=5,
+            text="Loved the fabric and fit! Very comfortable and delivery was super fast.",
+            is_sample=True,
+        ),
+        ProductReview(
+            product_id=prods[0].id,
+            size="L",
+            rating=2,
+            text="Size L felt a bit tight around the waist and stitching quality could be better.",
+            is_sample=True,
+        ),
+        ProductReview(
+            product_id=prods[min(1, len(prods) - 1)].id,
+            size="S",
+            rating=2,
+            text="Colour looked slightly darker than the photo and delivery took longer than expected.",
+            is_sample=True,
+        ),
+        ProductReview(
+            product_id=prods[min(2, len(prods) - 1)].id,
+            size="M",
+            rating=3,
+            text="Nice dress overall, though the price feels slightly expensive.",
+            is_sample=True,
+        ),
+    ]
+    db.add_all(samples)
+    db.commit()
+
 
 def seed_database(db: Session):
     existing_user = db.query(User).filter(User.email == "admin@shopsense.ai").first()
@@ -16,6 +130,8 @@ def seed_database(db: Session):
         if not verify_password(settings.ADMIN_PASSWORD, existing_user.hashed_password):
             existing_user.hashed_password = hash_password(settings.ADMIN_PASSWORD)
             db.commit()
+        seed_sample_offers(db)
+        seed_sample_reviews(db)
         return
 
     print("[Seed] Seeding database with initial data...")
@@ -881,4 +997,6 @@ def seed_database(db: Session):
         db.add(Search(user_id=customer_user.id, query=q, results_count=4))
 
     db.commit()
+    seed_sample_offers(db)
+    seed_sample_reviews(db)
     print("[Seed] Database successfully seeded with 12 products, categories, festivals, and analytics!")

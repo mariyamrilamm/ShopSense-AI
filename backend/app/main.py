@@ -1,3 +1,4 @@
+import asyncio
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +18,7 @@ from app.api.customer import router as customer_router
 from app.api.admin import router as admin_router
 from app.api.chat_orders import router as chat_orders_router
 from app.api.customer_auth import router as customer_auth_router
+from app.api.offers import router as offers_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -55,16 +57,25 @@ app.include_router(customer_router)
 app.include_router(admin_router)
 app.include_router(chat_orders_router)
 app.include_router(customer_auth_router)
+app.include_router(offers_router)
 
 @app.on_event("startup")
 def startup_event():
-    # 1. Create all tables in database
+    # 1. Create all tables in database & run idempotent Phase 1 + Phase 2 migrations
+    from scripts.migrate_phase1 import run_phase1_migration
+    from scripts.migrate_phase2 import run_phase2_migration
+    run_phase1_migration()
+    run_phase2_migration()
     Base.metadata.create_all(bind=engine)
     # 2. Safely add new columns to existing tables if missing (preserves all existing data)
     from sqlalchemy import inspect, text
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     with engine.begin() as conn:
+        if "products" in tables:
+            prod_cols = {col["name"] for col in inspector.get_columns("products")}
+            if "floor_price" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN floor_price FLOAT"))
         if "orders" in tables:
             order_cols = {col["name"] for col in inspector.get_columns("orders")}
             if "invoice_number" not in order_cols:
@@ -160,6 +171,33 @@ def startup_event():
             db.commit()
     finally:
         db.close()
+
+    # 4. Start proactive stock-out background scheduler when running in an async loop
+    global _stockout_task
+    try:
+        loop = asyncio.get_running_loop()
+        if _stockout_task is None or _stockout_task.done():
+            _stockout_task = loop.create_task(_stockout_scheduler_loop())
+    except RuntimeError:
+        pass
+
+
+_stockout_task = None
+
+
+async def _stockout_scheduler_loop():
+    from app.services.proactive_service import run_stockout_check
+    interval = max(30, int(getattr(settings, "STOCKOUT_CHECK_INTERVAL_SECONDS", 300) or 300))
+    while True:
+        try:
+            db_bg = SessionLocal()
+            try:
+                run_stockout_check(db_bg)
+            finally:
+                db_bg.close()
+        except Exception as exc:
+            print(f"[Stockout Scheduler Warning]: {exc}")
+        await asyncio.sleep(interval)
 
 @app.get("/")
 def root():

@@ -9,25 +9,24 @@ import {
 import { fetchApi } from "@/lib/api";
 
 const PRESET_QUERIES = [
+  "Sales today",
+  "Sales yesterday",
   "Sales this week",
   "Sales this month",
-  "Sales this year",
-  "Today's orders",
-  "Best-selling dress",
-  "Slow-selling dress",
-  "Products to restock",
-  "Orders waiting for payment verification",
-  "What should I purchase for next month's collection?",
-  "Which dresses should I restock?",
-  "Which colours have increasing demand?",
-  "How much stock should I purchase for Diwali?",
-  "Which products are not selling?",
+  "Top-selling products",
+  "Low stock by size",
+  "Pending orders",
+  "Pending returns and refunds",
+  "Coupons used",
+  "Active offers",
+  "Latest stock-out alerts",
 ];
 
 export default function AdminOwnerAssistantPage() {
   const [question, setQuestion] = useState("");
   const [festivalContext, setFestivalContext] = useState("");
   const [response, setResponse] = useState<any | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const handleAskAdvisor = async (customQ?: string) => {
@@ -35,6 +34,7 @@ export default function AdminOwnerAssistantPage() {
     if (!q) return;
 
     setIsLoading(true);
+    setError(null);
     try {
       const res = await fetchApi<any>("/admin/buyer-advisor", {
         method: "POST",
@@ -46,7 +46,7 @@ export default function AdminOwnerAssistantPage() {
       setResponse(res);
       if (!customQ) setQuestion("");
     } catch (err: any) {
-      alert("Consultation failed: " + err.message);
+      setError(err?.message || "Failed to reach Owner Assistant. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -93,7 +93,7 @@ export default function AdminOwnerAssistantPage() {
           >
             <input
               type="text"
-              placeholder="Ask the Owner Assistant (e.g. Which fabrics and silhouettes should we prioritize for Diwali?)..."
+              placeholder="Ask the Owner Assistant (e.g. Sales today, Sales on 2026-12-17, Low stock by size)..."
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               className="flex-1 px-4 py-3 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -113,15 +113,26 @@ export default function AdminOwnerAssistantPage() {
           </form>
         </div>
 
+        {/* Visible Error Banner */}
+        {error && (
+          <div
+            role="alert"
+            className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold flex items-center gap-2.5"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
         {/* Response Panel */}
         {response && (
           <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-2xs space-y-6">
             <div>
               <h3 className="font-serif text-lg font-bold text-slate-900 flex items-center gap-2 mb-2">
                 <Sparkles className="w-5 h-5 text-emerald-600" />
-                <span>Executive Merchandising Recommendation</span>
+                <span>Owner Assistant Answer</span>
               </h3>
-              <p className="text-sm text-slate-800 leading-relaxed font-sans bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <p className="text-sm text-slate-800 leading-relaxed font-sans bg-slate-50 p-4 rounded-xl border border-slate-200 whitespace-pre-line">
                 {response.answer}
               </p>
             </div>

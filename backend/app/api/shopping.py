@@ -737,6 +737,7 @@ def create_order(
         raise HTTPException(status_code=400, detail="Cart is empty")
 
     from app.services.settings_service import get_delivery_settings
+    from app.services.commerce_service import atomic_reserve_stock
     delivery = get_delivery_settings(db)
     order_num = f"ORD-{uuid.uuid4().hex[:8].upper()}"
     subtotal = 0.0
@@ -765,13 +766,14 @@ def create_order(
         tot = price * item.quantity
         subtotal += tot
 
-        # Decrement available stock
-        if variant and variant.inventory:
-            inv = variant.inventory
-            if inv.available_stock >= item.quantity:
-                inv.available_stock -= item.quantity
-            else:
-                inv.available_stock = 0
+        # Atomically decrement available stock (never allows negative stock)
+        if variant:
+            if not atomic_reserve_stock(db, variant.id, item.quantity):
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Insufficient stock for {prod.name} ({variant.size})."
+                )
 
         oi = OrderItem(
             order_id=order.id,

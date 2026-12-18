@@ -30,6 +30,11 @@ export default function AdminOverviewPage() {
   const [deliveryCharge, setDeliveryCharge] = useState<string>("0");
   const [isSavingShop, setIsSavingShop] = useState<boolean>(false);
   const [shopSaveMessage, setShopSaveMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [negotiationEnabled, setNegotiationEnabled] = useState<boolean>(true);
+  const [negotiationMaxPct, setNegotiationMaxPct] = useState<string>("5");
+  const [negotiationMinOrder, setNegotiationMinOrder] = useState<string>("1500");
+  const [isSavingNegotiation, setIsSavingNegotiation] = useState<boolean>(false);
+  const [negotiationSaveMessage, setNegotiationSaveMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   const loadAnalytics = async () => {
     setIsLoading(true);
@@ -57,6 +62,9 @@ export default function AdminOverviewPage() {
         shop_phone?: string;
         gst_number?: string;
         delivery_charge?: number;
+        negotiation_enabled?: boolean;
+        negotiation_max_discount_pct?: number;
+        negotiation_min_order_amount?: number;
       }>("/admin/settings");
       if (res?.owner_contact_email) {
         setOwnerEmailInput(res.owner_contact_email);
@@ -78,6 +86,9 @@ export default function AdminOverviewPage() {
       if (typeof res?.shop_phone === "string") setShopPhone(res.shop_phone);
       if (typeof res?.gst_number === "string") setGstNumber(res.gst_number);
       if (typeof res?.delivery_charge === "number") setDeliveryCharge(String(res.delivery_charge));
+      if (typeof res?.negotiation_enabled === "boolean") setNegotiationEnabled(res.negotiation_enabled);
+      if (typeof res?.negotiation_max_discount_pct === "number") setNegotiationMaxPct(String(res.negotiation_max_discount_pct));
+      if (typeof res?.negotiation_min_order_amount === "number") setNegotiationMinOrder(String(res.negotiation_min_order_amount));
     } catch (err) {
       console.error("Failed to load admin settings:", err);
     }
@@ -119,6 +130,44 @@ export default function AdminOverviewPage() {
       setShopSaveMessage({ text: err?.message || "Failed to save shop settings.", type: "error" });
     } finally {
       setIsSavingShop(false);
+    }
+  };
+
+  const handleSaveNegotiationSettings = async () => {
+    const pct = Number(negotiationMaxPct || "0");
+    const minOrd = Number(negotiationMinOrder || "0");
+    if (Number.isNaN(pct) || pct < 0 || pct > 10) {
+      setNegotiationSaveMessage({ text: "Max bargain discount must be between 0% and 10%.", type: "error" });
+      return;
+    }
+    if (Number.isNaN(minOrd) || minOrd < 0) {
+      setNegotiationSaveMessage({ text: "Minimum order amount cannot be negative.", type: "error" });
+      return;
+    }
+    setIsSavingNegotiation(true);
+    setNegotiationSaveMessage(null);
+    try {
+      const res = await fetchApi<{
+        negotiation_enabled: boolean;
+        negotiation_max_discount_pct: number;
+        negotiation_min_order_amount: number;
+      }>("/admin/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          negotiation_enabled: negotiationEnabled,
+          negotiation_max_discount_pct: pct,
+          negotiation_min_order_amount: minOrd,
+        }),
+      });
+      if (typeof res?.negotiation_enabled === "boolean") setNegotiationEnabled(res.negotiation_enabled);
+      if (typeof res?.negotiation_max_discount_pct === "number") setNegotiationMaxPct(String(res.negotiation_max_discount_pct));
+      if (typeof res?.negotiation_min_order_amount === "number") setNegotiationMinOrder(String(res.negotiation_min_order_amount));
+      setNegotiationSaveMessage({ text: "Negotiation rules saved!", type: "success" });
+      setTimeout(() => setNegotiationSaveMessage(null), 5000);
+    } catch (err: any) {
+      setNegotiationSaveMessage({ text: err?.message || "Failed to save negotiation rules.", type: "error" });
+    } finally {
+      setIsSavingNegotiation(false);
     }
   };
 
@@ -700,6 +749,73 @@ export default function AdminOverviewPage() {
               {shopSaveMessage && (
                 <p className={`text-xs font-semibold ${shopSaveMessage.type === "success" ? "text-emerald-700" : "text-rose-600"}`}>
                   {shopSaveMessage.text}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Negotiation Rules */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/40 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  AI Sales Agent Negotiation Rules
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Control whether the chat agent can offer a single-use bargain coupon (capped at 10% max).
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer bg-white px-3 py-1.5 rounded-xl border border-slate-300">
+                <input
+                  type="checkbox"
+                  checked={negotiationEnabled}
+                  onChange={(e) => setNegotiationEnabled(e.target.checked)}
+                  className="rounded border-slate-300 text-emerald-600"
+                />
+                <span>Negotiation {negotiationEnabled ? "ON" : "OFF"}</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Max Bargain Discount (0–10%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  step="0.5"
+                  value={negotiationMaxPct}
+                  onChange={(e) => setNegotiationMaxPct(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Min Order Amount for Bargaining (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="50"
+                  value={negotiationMinOrder}
+                  onChange={(e) => setNegotiationMinOrder(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 bg-white"
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleSaveNegotiationSettings}
+                disabled={isSavingNegotiation}
+                className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold shadow-2xs transition-all disabled:opacity-60 cursor-pointer flex items-center gap-2"
+              >
+                {isSavingNegotiation ? "Saving..." : "Save Negotiation Rules"}
+              </button>
+              {negotiationSaveMessage && (
+                <p className={`text-xs font-semibold ${negotiationSaveMessage.type === "success" ? "text-emerald-700" : "text-rose-600"}`}>
+                  {negotiationSaveMessage.text}
                 </p>
               )}
             </div>

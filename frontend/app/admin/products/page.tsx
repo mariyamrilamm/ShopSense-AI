@@ -92,6 +92,7 @@ export default function AdminProductsPage() {
   const [color, setColor] = useState("Emerald Green");
   const [price, setPrice] = useState<number>(1899);
   const [originalPrice, setOriginalPrice] = useState<number>(2799);
+  const [floorPrice, setFloorPrice] = useState<string>("");
   const [sku, setSku] = useState("");
   const [occasion, setOccasion] = useState("Casual");
   const [styleType, setStyleType] = useState("Modern Chic");
@@ -239,6 +240,7 @@ export default function AdminProductsPage() {
     setColor((p as any).color || (p.available_colors?.[0]) || "Standard");
     setPrice(p.price || 0);
     setOriginalPrice(p.original_price || p.price || 0);
+    setFloorPrice((p as any).floor_price != null ? String((p as any).floor_price) : "");
     setSku(p.sku || "");
     setOccasion(p.occasion || "Casual");
     setStyleType(p.style_type || "Modern Chic");
@@ -313,6 +315,7 @@ export default function AdminProductsPage() {
             includes,
             price,
             original_price: originalPrice,
+            floor_price: floorPrice.trim() ? Number(floorPrice) : null,
             sku: sku.trim() || undefined,
           }),
         });
@@ -383,6 +386,7 @@ export default function AdminProductsPage() {
     setSku("");
     setPrice(1899);
     setOriginalPrice(2799);
+    setFloorPrice("");
     setColor("Emerald Green");
     setOccasion("Casual");
     setStyleType("Modern Chic");
@@ -1174,6 +1178,22 @@ export default function AdminProductsPage() {
                     />
                   </div>
                 </div>
+
+                {editingProduct && (
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      Bargain Floor Price (₹, optional — AI agent never goes below this)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Optional minimum price"
+                      value={floorPrice}
+                      onChange={(e) => setFloorPrice(e.target.value)}
+                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>

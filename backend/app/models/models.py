@@ -1,6 +1,6 @@
 import datetime
 from sqlalchemy import (
-    Column, Integer, String, Float, Boolean, DateTime, Text, ForeignKey, JSON
+    Column, Integer, String, Float, Boolean, DateTime, Text, ForeignKey, JSON, CheckConstraint
 )
 from sqlalchemy.orm import relationship
 from app.database.connection import Base
@@ -98,6 +98,7 @@ class Product(Base):
     supplier_id = Column(Integer, ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True)
     price = Column(Float, nullable=False)  # Selling price (INR)
     original_price = Column(Float, nullable=False)  # Original price / MRP
+    floor_price = Column(Float, nullable=True)  # Optional minimum allowed bargain price
     discount_percent = Column(Float, default=0.0)
     sku = Column(String(100), unique=True, nullable=False, index=True)
     is_active = Column(Boolean, default=True)
@@ -165,6 +166,10 @@ class ProductVariant(Base):
 # 8. inventory
 class Inventory(Base):
     __tablename__ = "inventory"
+    __table_args__ = (
+        CheckConstraint("available_stock >= 0", name="ck_inventory_available_nonneg"),
+        CheckConstraint("total_stock >= 0", name="ck_inventory_total_nonneg"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     variant_id = Column(Integer, ForeignKey("product_variants.id", ondelete="CASCADE"), unique=True, nullable=False)
@@ -312,8 +317,10 @@ class Order(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     total_amount = Column(Float, nullable=False)
+    subtotal_amount = Column(Float, nullable=True)
     delivery_charge = Column(Float, default=0.0, nullable=False)
     discount_amount = Column(Float, default=0.0)
+    coupon_code = Column(String(60), nullable=True, index=True)
     status = Column(String(50), default="pending")  # Placed (COD), Payment pending verification, Verified, Payment rejected
     shipping_address = Column(JSON, nullable=True)
     payment_status = Column(String(50), default="pending")  # pending, paid, refunded
@@ -374,6 +381,11 @@ class Return(Base):
     replacement_order_id = Column(Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
     delivery_person = Column(String(150), nullable=True)
     rejection_reason = Column(String(255), nullable=True)
+    refund_method = Column(String(30), nullable=True)  # original_payment, upi_bank
+    refund_destination = Column(String(120), nullable=True)  # UPI ID or masked bank account (****1234)
+    refund_status = Column(String(30), default="pending")  # pending, initiated, completed, not_applicable
+    refund_amount = Column(Float, nullable=True)
+    refund_reference = Column(String(80), nullable=True)
     status = Column(String(50), default="Return requested")  # Return requested, Approved, Picked up, Refunded, Rejected
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
@@ -562,3 +574,89 @@ class AppSetting(Base):
     key = Column(String(100), primary_key=True, index=True)
     value = Column(Text, nullable=False)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+# 30. offers (Discounts & Coupons)
+class Offer(Base):
+    __tablename__ = "offers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(60), unique=True, nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    discount_type = Column(String(20), default="percent", nullable=False)  # percent, flat
+    discount_value = Column(Float, nullable=False)
+    min_order_amount = Column(Float, default=0.0, nullable=False)
+    max_discount = Column(Float, nullable=True)
+    valid_from = Column(DateTime, nullable=True)
+    valid_until = Column(DateTime, nullable=True)
+    usage_limit = Column(Integer, nullable=True)
+    used_count = Column(Integer, default=0, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    category_id = Column(Integer, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    festival_tag = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    product = relationship("Product")
+    category = relationship("Category")
+
+
+# 31. admin_notifications (Proactive Stock-Out Alerts)
+class AdminNotification(Base):
+    __tablename__ = "admin_notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    dedupe_key = Column(String(120), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    variant_id = Column(Integer, ForeignKey("product_variants.id", ondelete="CASCADE"), nullable=False)
+    size = Column(String(50), nullable=False)
+    current_stock = Column(Integer, default=0, nullable=False)
+    avg_daily_sales = Column(Float, default=0.0, nullable=False)
+    days_to_stockout = Column(Float, nullable=True)
+    suggested_restock_qty = Column(Integer, default=0, nullable=False)
+    is_read = Column(Boolean, default=False, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    product = relationship("Product")
+    variant = relationship("ProductVariant")
+
+
+# 32. product_reviews (Customer Ratings & Reviews)
+class ProductReview(Base):
+    __tablename__ = "product_reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True)
+    size = Column(String(50), nullable=True)
+    rating = Column(Integer, nullable=False)  # 1..5
+    text = Column(Text, nullable=False)
+    is_sample = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    product = relationship("Product")
+    order = relationship("Order")
+
+
+# 33. negotiation_logs (AI Sales Agent Bargain Audit Log)
+class NegotiationLog(Base):
+    __tablename__ = "negotiation_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(String(100), nullable=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
+    customer_name = Column(String(150), nullable=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
+    product_name = Column(String(255), nullable=True)
+    asked_price = Column(Float, nullable=True)
+    offered_price = Column(Float, nullable=True)
+    discount_percent = Column(Float, nullable=True)
+    discount_amount = Column(Float, nullable=True)
+    coupon_code = Column(String(50), nullable=True, index=True)
+    status = Column(String(30), default="offered", nullable=False)  # offered, accepted, declined, held, disabled
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    product = relationship("Product")
+    customer = relationship("Customer")

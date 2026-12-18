@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from app.database.connection import get_db
 from app.models.models import (
     Product, ProductVariant, Inventory, Order, OrderItem,
-    Conversation, ChatMessage, Return, ReturnRequestHistory, Customer
+    Conversation, ChatMessage, Return, ReturnRequestHistory, Customer, ProductReview
 )
 from app.config import settings
 from app.services.auth_service import (
@@ -23,6 +23,13 @@ from app.services.auth_service import (
     get_optional_current_customer,
 )
 from app.services.settings_service import get_setting, get_delivery_settings, get_return_settings, get_shop_settings
+from app.services.commerce_service import (
+    atomic_reserve_stock,
+    atomic_restore_stock,
+    sanitize_refund_destination,
+    validate_and_compute_coupon,
+    atomic_increment_coupon_usage,
+)
 from app.models.models import User
 
 router = APIRouter(prefix="/orders", tags=["Chat Orders"])
@@ -42,7 +49,8 @@ class PlaceChatOrderRequest(BaseModel):
     customer_phone: str
     address: str
     pincode: str
-    payment_method: str        # "cod" or "upi"
+    payment_method: str        # "cod" or "upi" (Online)
+    coupon_code: Optional[str] = None
     session_id: Optional[str] = None
 
 
@@ -64,6 +72,7 @@ class CustomerReturnRequest(BaseModel):
     order_number: str
     reason: str
     photo_url: Optional[str] = None
+    refund_destination: Optional[str] = None  # UPI ID or masked bank account for COD refunds
 
 
 class CustomerReplaceRequest(BaseModel):
@@ -228,13 +237,18 @@ def format_order_out(order: Order, db: Session) -> dict:
     return {
         "id": order.id,
         "order_number": order.order_number,
+        "has_review": db.query(ProductReview).filter(ProductReview.order_id == order.id).first() is not None,
         "invoice_number": order.invoice_number or f"SSAI-INV-{order.id:06d}",
         "customer_name": order.customer_name,
         "customer_phone": order.customer_phone,
         "status": order.status,
         "payment_method": order.payment_method,
+        "payment_channel": "Online" if (order.payment_method or "").lower() in ("upi", "online") else "COD",
         "payment_status": order.payment_status,
         "payment_screenshot": order.payment_screenshot,
+        "subtotal_amount": float(getattr(order, "subtotal_amount", None) or order.total_amount),
+        "discount_amount": float(getattr(order, "discount_amount", 0.0) or 0.0),
+        "coupon_code": getattr(order, "coupon_code", None),
         "total_amount": order.total_amount,
         "delivery_charge": float(getattr(order, "delivery_charge", 0.0) or 0.0),
         "shipping_address": order.shipping_address,
@@ -338,21 +352,38 @@ def place_chat_order(
             detail=f"Only {inv.available_stock if inv else 0} units available for size {variant.size}"
         )
 
-    # 4. Deduct stock
-    inv.available_stock -= order_in.quantity
-    inv.total_stock -= order_in.quantity
+    # 4. Atomic stock reservation (prevents negative stock)
+    if not atomic_reserve_stock(db, variant.id, order_in.quantity):
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Only {inv.available_stock if inv else 0} units available for size {variant.size}"
+        )
 
-    # 5. Build order
+    # 5. Build order & server-side coupon validation
     order_number = f"SS{datetime.utcnow().strftime('%Y%m%d')}{str(uuid.uuid4())[:6].upper()}"
     unit_price = product.price
-    item_total = unit_price * order_in.quantity
+    item_total = round(unit_price * order_in.quantity, 2)
     shop_settings = get_shop_settings(db)
     delivery_charge = float(shop_settings.get("delivery_charge", 0.0) or 0.0)
-    total_amount = round(item_total + delivery_charge, 2)
+
+    discount_amount = 0.0
+    applied_coupon_code = None
+    if order_in.coupon_code and order_in.coupon_code.strip():
+        offer, discount_amount = validate_and_compute_coupon(db, order_in.coupon_code, item_total)
+        if not atomic_increment_coupon_usage(db, offer.id):
+            db.rollback()
+            raise HTTPException(status_code=400, detail=f"Coupon '{offer.code}' usage limit has been reached.")
+        applied_coupon_code = offer.code
+
+    total_amount = round(max(0.0, item_total - discount_amount) + delivery_charge, 2)
 
     anon_user = get_or_create_anonymous_user(db)
 
-    if order_in.payment_method.lower() == "cod":
+    pay_method = (order_in.payment_method or "cod").strip().lower()
+    if pay_method == "online":
+        pay_method = "upi"
+    if pay_method == "cod":
         order_status = "Placed"
         payment_status = "pending"
     else:
@@ -367,11 +398,13 @@ def place_chat_order(
         user_id=current_customer.user_id if current_customer else anon_user.id,
         customer_id=current_customer.id if current_customer else None,
         total_amount=total_amount,
+        subtotal_amount=item_total,
         delivery_charge=delivery_charge,
-        discount_amount=0.0,
+        discount_amount=discount_amount,
+        coupon_code=applied_coupon_code,
         status=order_status,
         payment_status=payment_status,
-        payment_method=order_in.payment_method.lower(),
+        payment_method=pay_method,
         customer_name=order_in.customer_name,
         customer_phone=order_in.customer_phone,
         chat_session_id=order_in.session_id,
@@ -407,9 +440,12 @@ def place_chat_order(
         "invoice_number": new_order.invoice_number,
         "order_id": new_order.id,
         "status": order_status,
+        "subtotal_amount": item_total,
+        "discount_amount": discount_amount,
+        "coupon_code": applied_coupon_code,
         "total_amount": total_amount,
         "delivery_charge": delivery_charge,
-        "payment_method": order_in.payment_method.lower(),
+        "payment_method": pay_method,
         "delivery_min_days": delivery["delivery_min_days"],
         "delivery_max_days": delivery["delivery_max_days"],
         "delivery_estimate": delivery_estimate,
@@ -545,7 +581,8 @@ def build_invoice_payload(order: Order, db: Session) -> dict:
             "line_total": line_total,
         })
     del_charge = float(getattr(order, "delivery_charge", 0.0) or 0.0)
-    grand_total = float(order.total_amount if order.total_amount is not None else (subtotal + del_charge))
+    disc_amt = float(getattr(order, "discount_amount", 0.0) or 0.0)
+    grand_total = float(order.total_amount if order.total_amount is not None else max(0.0, subtotal - disc_amt) + del_charge)
     return {
         "order_id": order.id,
         "order_number": order.order_number,
@@ -554,6 +591,7 @@ def build_invoice_payload(order: Order, db: Session) -> dict:
         "status": order.status,
         "is_cancelled": "cancel" in (order.status or "").lower(),
         "payment_method": order.payment_method,
+        "payment_channel": "Online" if (order.payment_method or "").lower() in ("upi", "online") else "COD",
         "payment_status": order.payment_status,
         "delivery_estimate": order.delivery_estimate or delivery["delivery_estimate"],
         "customer_name": order.customer_name or "Customer",
@@ -567,9 +605,69 @@ def build_invoice_payload(order: Order, db: Session) -> dict:
         },
         "items": items_out,
         "subtotal": round(subtotal, 2),
+        "coupon_code": getattr(order, "coupon_code", None),
+        "discount_amount": round(disc_amt, 2),
         "delivery_charge": round(del_charge, 2),
         "grand_total": round(grand_total, 2),
     }
+
+
+class OrderReviewCreateIn(BaseModel):
+    rating: int
+    text: str
+
+
+@router.post("/{order_id}/review")
+def submit_order_review(
+    order_id: int,
+    body: OrderReviewCreateIn,
+    current_customer: Customer = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+):
+    """Customer-facing: submit a rating (1-5) and review for a Delivered order."""
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found.")
+
+    owns_by_id = order.customer_id == current_customer.id
+    cust_phone = (current_customer.phone or "").strip()[-10:]
+    ord_phone = (order.customer_phone or "").strip()[-10:]
+    owns_by_phone = order.customer_id is None and bool(cust_phone) and cust_phone == ord_phone
+    if not owns_by_id and not owns_by_phone:
+        raise HTTPException(status_code=403, detail="You can only review your own orders.")
+
+    if _normalize_order_stage(order.status) != "delivered":
+        raise HTTPException(status_code=400, detail="You can only review delivered orders.")
+
+    if body.rating < 1 or body.rating > 5:
+        raise HTTPException(status_code=400, detail="Rating must be between 1 and 5.")
+
+    clean_text = (body.text or "").strip()
+    if len(clean_text) < 3:
+        raise HTTPException(status_code=400, detail="Please enter a short review comment.")
+
+    existing = db.query(ProductReview).filter(ProductReview.order_id == order.id).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="You have already reviewed this order.")
+
+    if not order.items:
+        raise HTTPException(status_code=400, detail="Order has no items to review.")
+
+    first_item = order.items[0]
+    size_val = first_item.variant.size if first_item.variant else None
+    rev = ProductReview(
+        product_id=first_item.product_id,
+        order_id=order.id,
+        customer_id=current_customer.id,
+        size=size_val,
+        rating=int(body.rating),
+        text=clean_text[:1000],
+        is_sample=False,
+    )
+    db.add(rev)
+    db.commit()
+    db.refresh(rev)
+    return {"success": True, "review_id": rev.id, "message": "Thank you for your review!"}
 
 
 @router.get("/{order_id}/invoice")
@@ -789,12 +887,7 @@ def cancel_customer_order(
         raise HTTPException(status_code=400, detail=f"This order cannot be cancelled (current status: {order.status}).")
 
     for item in order.items:
-        if not item.variant_id:
-            continue
-        inventory = db.query(Inventory).filter(Inventory.variant_id == item.variant_id).first()
-        if inventory:
-            inventory.available_stock += item.quantity
-            inventory.total_stock += item.quantity
+        atomic_restore_stock(db, item.variant_id, item.quantity)
 
     reason_clean = (action.reason or "Customer requested cancellation").strip()[:255]
     addr = dict(order.shipping_address or {}) if isinstance(order.shipping_address, dict) else {}
@@ -863,6 +956,19 @@ def request_customer_return(
 
     reason = (action.reason or "Customer requested a return").strip()[:255]
     first_item = order.items[0]
+    is_online = (order.payment_method or "").lower() in ("upi", "online")
+    if is_online:
+        refund_method = "original_payment"
+        refund_dest = "Original Online/UPI Payment"
+    else:
+        refund_method = "upi_bank"
+        refund_dest = (
+            sanitize_refund_destination(action.refund_destination)
+            if action.refund_destination and action.refund_destination.strip()
+            else "UPI / Masked Bank (pending)"
+        )
+    refund_amt = round(float(order.total_amount or 0.0), 2)
+
     ret = Return(
         order_id=order.id,
         order_item_id=first_item.id,
@@ -870,6 +976,10 @@ def request_customer_return(
         request_type="return",
         reason=reason,
         photo_url=action.photo_url,
+        refund_method=refund_method,
+        refund_destination=refund_dest,
+        refund_status="pending",
+        refund_amount=refund_amt,
         status="Return requested",
     )
     db.add(ret)
@@ -880,13 +990,18 @@ def request_customer_return(
         from_status=None,
         to_status="Return requested",
         changed_by="customer",
-        note=reason,
+        note=f"{reason} (Refund via {refund_method}: {refund_dest}, ₹{refund_amt:.2f})",
     ))
 
+    refund_msg = (
+        f"Refund of **₹{refund_amt:,.0f}** will be sent to your original Online/UPI payment method after pickup."
+        if is_online
+        else f"Refund of **₹{refund_amt:,.0f}** will be sent to `{refund_dest}` after pickup."
+    )
     msg_text = (
         f"Your return request for order **{order.order_number}** has been submitted (Status: **Return requested**).\n"
-        f"Reason: {reason}\n\n"
-        f"The shop owner will review your request shortly. Any refund is handled directly by the owner after pickup."
+        f"Reason: {reason}\n{refund_msg}\n\n"
+        f"The shop owner will review your request shortly."
     )
     _push_customer_chat_update(
         db, order, msg_text, "return_requested",
@@ -1071,15 +1186,35 @@ def request_customer_replace(
 
 @router.get("/admin/list")
 def admin_list_orders(
+    payment_type: Optional[str] = None,
     current_admin: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db)
 ):
-    """Admin: list all chat orders, most recent first."""
-    orders = db.query(Order).order_by(desc(Order.created_at)).all()
+    """Admin: list orders with optional COD/Online filter and payment channel breakdown."""
+    all_orders = db.query(Order).order_by(desc(Order.created_at)).all()
+    cod_orders = [o for o in all_orders if (o.payment_method or "cod").lower() == "cod"]
+    online_orders = [o for o in all_orders if (o.payment_method or "").lower() in ("upi", "online")]
+
+    if payment_type and payment_type.lower() == "cod":
+        filtered = cod_orders
+    elif payment_type and payment_type.lower() in ("online", "upi"):
+        filtered = online_orders
+    else:
+        filtered = all_orders
+
     return {
-        "total": len(orders),
-        "pending_verification": sum(1 for o in orders if o.status == "Payment pending verification"),
-        "orders": [format_order_out(o, db) for o in orders]
+        "total": len(filtered),
+        "pending_verification": sum(1 for o in all_orders if o.status == "Payment pending verification"),
+        "summary": {
+            "cod_count": len(cod_orders),
+            "cod_revenue": round(sum(float(o.total_amount or 0) for o in cod_orders if _normalize_order_stage(o.status) != "cancelled"), 2),
+            "cod_paid_count": sum(1 for o in cod_orders if o.payment_status == "paid"),
+            "online_count": len(online_orders),
+            "online_revenue": round(sum(float(o.total_amount or 0) for o in online_orders if _normalize_order_stage(o.status) != "cancelled"), 2),
+            "online_paid_count": sum(1 for o in online_orders if o.payment_status == "paid"),
+            "total_discount_given": round(sum(float(getattr(o, "discount_amount", 0) or 0) for o in all_orders if _normalize_order_stage(o.status) != "cancelled"), 2),
+        },
+        "orders": [format_order_out(o, db) for o in filtered]
     }
 
 
@@ -1147,12 +1282,7 @@ def admin_update_order_status(
         order.shipping_address = addr
         order.cancelled_at = now_utc
         for item in order.items:
-            if not item.variant_id:
-                continue
-            inventory = db.query(Inventory).filter(Inventory.variant_id == item.variant_id).first()
-            if inventory:
-                inventory.available_stock += item.quantity
-                inventory.total_stock += item.quantity
+            atomic_restore_stock(db, item.variant_id, item.quantity)
 
     elif new_status == "Confirmed":
         order.confirmed_at = now_utc
@@ -1265,7 +1395,14 @@ def admin_list_returns(
             "order_id": r.order_id,
             "order_number": order.order_number if order else f"#{r.order_id}",
             "order_total": order.total_amount if order else 0.0,
+            "order_discount_amount": float(getattr(order, "discount_amount", 0.0) or 0.0) if order else 0.0,
+            "order_coupon_code": getattr(order, "coupon_code", None) if order else None,
             "payment_method": order.payment_method if order else "cod",
+            "refund_method": r.refund_method or ("original_payment" if (order and (order.payment_method or "").lower() in ("upi", "online")) else "upi_bank"),
+            "refund_destination": r.refund_destination,
+            "refund_status": r.refund_status or "pending",
+            "refund_amount": float(r.refund_amount) if r.refund_amount is not None else (float(order.total_amount) if order else 0.0),
+            "refund_reference": r.refund_reference,
             "customer_name": (r.customer.name if r.customer and r.customer.name else None) or (order.customer_name if order else "Customer"),
             "customer_phone": (r.customer.phone if r.customer and r.customer.phone else None) or (order.customer_phone if order else ""),
             "original_item": {
@@ -1341,15 +1478,12 @@ def admin_update_return_status(
     if body.status == "Approved":
         note = "Approved by owner"
 
-        # For replacement requests, reserve stock & create linked replacement order when approved
+        # For replacement requests, atomically reserve stock & create linked replacement order when approved
         if req_type == "replace" and ret.replacement_product_id and ret.replacement_variant_id and not ret.replacement_order_id:
             rep_prod = ret.replacement_product
             rep_var = ret.replacement_variant
-            inv = db.query(Inventory).filter(Inventory.variant_id == rep_var.id).first() if rep_var else None
-            if not inv or inv.available_stock < 1:
+            if not rep_var or not atomic_reserve_stock(db, rep_var.id, 1):
                 raise HTTPException(status_code=400, detail="Replacement item is out of stock.")
-            inv.available_stock -= 1
-            inv.total_stock -= 1
 
             rep_order_num = f"REP-{order.order_number}-{ret.id}"
             rep_order = Order(
@@ -1390,15 +1524,24 @@ def admin_update_return_status(
         if not reason_rej:
             raise HTTPException(status_code=400, detail="Please enter a rejection reason.")
         ret.rejection_reason = reason_rej
+        ret.refund_status = "not_applicable"
         note = f"Rejected: {reason_rej}"
 
     elif body.status == "Picked up":
         note = "Item picked up from customer"
-        # Restore original item back to stock when picked up if desired? Better leave damage inspection or add note only — keep inventory safe.
+        if ret.order_item and ret.order_item.variant_id:
+            atomic_restore_stock(db, ret.order_item.variant_id, ret.order_item.quantity or 1)
+            note += f" • Restored {ret.order_item.quantity or 1} unit(s) back to size stock"
+        if req_type == "return":
+            ret.refund_status = "initiated"
 
     elif body.status == "Refunded":
-        note = "Marked refunded/completed by owner"
-        if req_type == "return" and order.payment_status == "paid":
+        refund_amt = float(ret.refund_amount if ret.refund_amount is not None else (order.total_amount or 0.0))
+        mock_ref = f"MOCK-REF-{ret.id:05d}"
+        ret.refund_reference = mock_ref
+        ret.refund_status = "completed"
+        note = f"Mock refund completed ({mock_ref}, ₹{refund_amt:,.2f})"
+        if req_type == "return":
             order.payment_status = "refunded"
 
     ret.status = body.status

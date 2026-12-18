@@ -91,11 +91,19 @@ def classify_customer_message(message: str) -> str:
         return "cart"
     if "मेरा विशलिस्ट" in text or "ನನ್ನ ವಿಶ್ಲಿಸ್ಟ್" in text or re.search(r"\b(wish list|wishlist|my wishlist|show wishlist|open wishlist)\b", text):
         return "wishlist"
+    if (
+        not re.search(r"\b(last price|final price|best price|give (?:more )?discount|discount please|reduce|bargain|negotiate|kam karo|discount do)\b", text)
+        and (
+            re.search(r"\b(offers?|discounts?|coupons?|promo|christmas offer|sale)\b", text)
+            or any(k in text for k in ("ऑफर", "ऑफ़र", "छूट", "कूपन", "सेल", "डिस्काउंट", "ಆಫರ್", "ಡಿಸ್ಕೌಂಟ್", "ಕೂಪನ್", "ರಿಯಾಯಿತಿ", "ಸೇಲ್"))
+        )
+    ):
+        return "offers"
     if re.search(r"\b(track|check|cancel|return|replace|exchange|order status)\b", text) or "ऑर्डर" in text or "ಆರ್ಡರ್" in text:
         return "order"
     if re.search(r"\b(delivery|delivery days|shipping|return policy|refund|payment|cod|upi|timings|hours|contact|owner)\b", text):
         return "shop_question"
-    if any(term in text for term in _UNRELATED_TERMS) or "पानी की बोतल" in text or "बोतल" in text or "ನೀರಿನ ಬಾಟಲ್" in text or "ಬಾಟಲ್" in text:
+    if any(re.search(rf"\b{re.escape(term)}\b", text) for term in _UNRELATED_TERMS) or "पानी की बोतल" in text or "बोतल" in text or "ನೀರಿನ ಬಾಟಲ್" in text or "ಬಾಟಲ್" in text:
         return "unrelated"
     if any(term in text for term in _SELLS_TERMS) or re.search(r"\b(red|pink|blue|green|black|white|yellow|ivory|maroon|purple|orange)\b", text):
         return "product_search"
@@ -1017,6 +1025,30 @@ class CentralAgentOrchestrator:
                 reply_text = "I'm your ShopSense AI shop assistant. I can help you find dresses and kurtas, check your cart or orders, and answer shop questions."
             return cls._save_and_return(db, conv, context, reply_text, [], ["🔥 Trending dresses", "✨ Customised for me", "🛒 Cart", "♡ Wishlist"], path="rules")
 
+        if intent == "offers":
+            from app.api.offers import get_active_offers_list
+            active_offers = get_active_offers_list(db)
+            if active_offers:
+                if customer_language.startswith("Hindi"):
+                    reply_text = f"अभी हमारे पास {len(active_offers)} सक्रिय ऑफ़र और कूपन हैं! नीचे से कोड कॉपी करें और चेकआउट पर लागू करें:"
+                elif customer_language == "Kannada":
+                    reply_text = f"ಪ್ರಸ್ತುತ ನಮ್ಮಲ್ಲಿ {len(active_offers)} ಸಕ್ರಿಯ ಆಫರ್‌ಗಳು ಮತ್ತು ಕೂಪನ್‌ಗಳು ಲಭ್ಯವಿವೆ! ಕೆಳಗಿನಿಂದ ಕೋಡ್ ಕಾಪಿ ಮಾಡಿ ಚೆಕ್‌ಔಟ್‌ನಲ್ಲಿ ಬಳಸಿ:"
+                else:
+                    reply_text = f"Here are our {len(active_offers)} active offer(s) right now! Copy a code and apply it at checkout:"
+            else:
+                if customer_language.startswith("Hindi"):
+                    reply_text = "अभी कोई ऑफ़र नहीं चल रहा है। जल्द ही फिर से देखें।"
+                elif customer_language == "Kannada":
+                    reply_text = "ಈಗ ಯಾವುದೇ ಆಫರ್‌ಗಳು ನಡೆಯುತ್ತಿಲ್ಲ. ಶೀಘ್ರದಲ್ಲೇ ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ."
+                else:
+                    reply_text = "No offers running right now. Check back soon."
+            return cls._save_and_return(
+                db, conv, context, reply_text, [],
+                ["🔥 Trending dresses", "✨ Customised for me", "🏷️ Offers", "🛒 Cart", "♡ Wishlist"],
+                path="rules",
+                extra_meta={"offers": active_offers, "intent": "offers"},
+            )
+
         if intent == "cart":
             if customer_language.startswith("Hindi"):
                 reply_text = "मैं आपका सेव किया हुआ कार्ट खोल रहा हूँ। आप आइटम, साइज़ और मात्रा देख सकते हैं, फिर चेकआउट कर सकते हैं।"
@@ -1135,6 +1167,30 @@ class CentralAgentOrchestrator:
             follow_ups = ["🔥 Trending dresses", "✨ Customised for me", "🛒 Cart", "♡ Wishlist"]
             return cls._save_and_return(db, conv, context, reply_text, [], follow_ups, path="rules")
 
+        if intent == "offers":
+            from app.api.offers import get_active_offers_list
+            active_offers = get_active_offers_list(db)
+            if active_offers:
+                if customer_language.startswith("Hindi"):
+                    reply_text = f"अभी हमारे पास {len(active_offers)} सक्रिय ऑफ़र और कूपन हैं! नीचे से कोड कॉपी करें और चेकआउट पर लागू करें:"
+                elif customer_language == "Kannada":
+                    reply_text = f"ಪ್ರಸ್ತುತ ನಮ್ಮಲ್ಲಿ {len(active_offers)} ಸಕ್ರಿಯ ಆಫರ್‌ಗಳು ಮತ್ತು ಕೂಪನ್‌ಗಳು ಲಭ್ಯವಿವೆ! ಕೆಳಗಿನಿಂದ ಕೋಡ್ ಕಾಪಿ ಮಾಡಿ ಚೆಕ್‌ಔಟ್‌ನಲ್ಲಿ ಬಳಸಿ:"
+                else:
+                    reply_text = f"Here are our {len(active_offers)} active offer(s) right now! Copy a code and apply it at checkout:"
+            else:
+                if customer_language.startswith("Hindi"):
+                    reply_text = "अभी कोई ऑफ़र नहीं चल रहा है। जल्द ही फिर से देखें।"
+                elif customer_language == "Kannada":
+                    reply_text = "ಈಗ ಯಾವುದೇ ಆಫರ್‌ಗಳು ನಡೆಯುತ್ತಿಲ್ಲ. ಶೀಘ್ರದಲ್ಲೇ ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ."
+                else:
+                    reply_text = "No offers running right now. Check back soon."
+            return cls._save_and_return(
+                db, conv, context, reply_text, [],
+                ["🔥 Trending dresses", "✨ Customised for me", "🏷️ Offers", "🛒 Cart", "♡ Wishlist"],
+                path="rules",
+                extra_meta={"offers": active_offers, "intent": "offers"},
+            )
+
         if intent == "cart":
             reply_text = "I'll open your saved cart. You can review items, sizes and quantities, then check out here."
             follow_ups = ["🔥 Trending dresses", "✨ Customised for me", "🛒 Cart", "♡ Wishlist"]
@@ -1197,6 +1253,27 @@ class CentralAgentOrchestrator:
         if not has_dress_or_shop_word and not re.search(r'\b(return|refund|exchange)\b', msg_lower) and re.search(r'\b(contact|owner|email|customer care|support|helpline|reach you)\b', msg_lower):
             reply_text = f"You can reach our boutique owner anytime at {owner_email} — we're always happy to help! 💕"
             return cls._save_and_return(db, conv, context, reply_text, [], ["🔥 Trending dresses", "✨ Customised for me"], path="rules")
+
+        # 7. AI SALES AGENT (consultative flow, objections, negotiation, stop-pushing, DB-verified offers & scarcity)
+        from app.services.sales_agent_service import handle_sales_agent_turn
+        sales_res = handle_sales_agent_turn(
+            db,
+            msg_raw,
+            context,
+            customer_language,
+            session_id=conv.session_id,
+            customer_id=conv.customer_id,
+        )
+        if sales_res is not None:
+            return cls._save_and_return(
+                db,
+                conv,
+                context,
+                sales_res["reply_text"],
+                sales_res["products"],
+                sales_res["follow_ups"],
+                path=sales_res["path"],
+            )
 
         # --- GEMINI AI PIPELINE WITH FULL IN-STOCK SHOP DATA (6s TIMEOUT + FALLBACK MODEL) ---
         try:
@@ -1317,7 +1394,8 @@ class CentralAgentOrchestrator:
                 path="rules", trigger_order=True
             )
 
-        names_list = ", ".join(f"{p.name} (₹{p.price:,.0f})" for p in fallback_products)
+        from app.services.sales_agent_service import _format_product_bullet
+        names_list = "\n".join(_format_product_bullet(db, p) for p in fallback_products)
         if customer_language.startswith("Hindi"):
             if missing_color and fallback_products:
                 reply_text = (
@@ -1385,8 +1463,10 @@ class CentralAgentOrchestrator:
         trigger_order: bool = False,
         extra_meta: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        from sqlalchemy.orm.attributes import flag_modified
         now_utc = datetime.datetime.utcnow()
-        conv.context_data = context
+        conv.context_data = dict(context)
+        flag_modified(conv, "context_data")
         conv.updated_at = now_utc
         meta = {
             "product_ids": [p.id for p in suggested_products],
@@ -1665,297 +1745,8 @@ class CentralAgentOrchestrator:
         festival_context: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        AI Buyer Advisor Agent for admin dashboard.
-        Maps typed text and suggestion chips to real database queries.
+        Owner Assistant Agent for admin dashboard.
+        Answers strictly from the store database (reusing daily_report_service).
         """
-        from sqlalchemy import func
-        from app.models.models import Order, OrderItem, Product, ProductVariant, Inventory
-
-        now = datetime.datetime.utcnow()
-        q_raw = question or ""
-        q_norm = re.sub(r'[^a-z0-9]', ' ', q_raw.lower())
-        q_norm = ' '.join(q_norm.split())
-
-        # 1. GREETING
-        if q_norm in ["hi", "hello", "hey", "heyy", "hii", "namaste", "hola", "good morning", "good evening", "good afternoon"]:
-            answer = (
-                "Hello! I am your AI Storefront & Procurement Assistant. Here are the questions you can ask me:\n"
-                "• Sales this week\n"
-                "• Sales this month\n"
-                "• Sales this year\n"
-                "• Today's orders\n"
-                "• Best-selling dress\n"
-                "• Slow-selling dress\n"
-                "• Products to restock\n"
-                "• Orders waiting for payment verification\n"
-                "• What should I purchase for next month's collection?\n"
-                "• Which dresses should I restock?\n"
-                "• Which colours have increasing demand?\n"
-                "• How much stock should I purchase for Diwali?\n"
-                "• Which products are not selling?"
-            )
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": 0.0,
-                "inventory_risk_assessment": "Storefront assistant ready.",
-                "growth_opportunities": ["Click any suggested chip above or type your question."]
-            }
-
-        # 2. SALES THIS WEEK
-        if "sales this week" in q_norm or "this week sales" in q_norm or "week sales" in q_norm or ("sales" in q_norm and "week" in q_norm):
-            cutoff = now - datetime.timedelta(days=7)
-            total = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
-                Order.payment_status == "paid", Order.created_at >= cutoff
-            ).scalar() or 0.0
-            count = db.query(func.count(Order.id)).filter(
-                Order.payment_status == "paid", Order.created_at >= cutoff
-            ).scalar() or 0
-            answer = f"Sales this week (last 7 days): ₹{total:,.0f} across {count} verified orders."
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": float(total),
-                "inventory_risk_assessment": "Weekly performance is on track.",
-                "growth_opportunities": ["Promote trending dresses to boost weekend checkout volume."]
-            }
-
-        # 3. SALES THIS MONTH
-        if "sales this month" in q_norm or "this month sales" in q_norm or "month sales" in q_norm or ("sales" in q_norm and "month" in q_norm):
-            cutoff = now - datetime.timedelta(days=30)
-            total = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
-                Order.payment_status == "paid", Order.created_at >= cutoff
-            ).scalar() or 0.0
-            count = db.query(func.count(Order.id)).filter(
-                Order.payment_status == "paid", Order.created_at >= cutoff
-            ).scalar() or 0
-            answer = f"Sales this month (last 30 days): ₹{total:,.0f} across {count} verified orders."
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": float(total),
-                "inventory_risk_assessment": "Monthly revenue velocity is healthy.",
-                "growth_opportunities": ["Maintain inventory buffer on high-demand core silhouettes."]
-            }
-
-        # 4. SALES THIS YEAR
-        if "sales this year" in q_norm or "this year sales" in q_norm or "year sales" in q_norm or ("sales" in q_norm and "year" in q_norm):
-            cutoff = now - datetime.timedelta(days=365)
-            total = db.query(func.coalesce(func.sum(Order.total_amount), 0.0)).filter(
-                Order.payment_status == "paid", Order.created_at >= cutoff
-            ).scalar() or 0.0
-            count = db.query(func.count(Order.id)).filter(
-                Order.payment_status == "paid", Order.created_at >= cutoff
-            ).scalar() or 0
-            answer = f"Sales this year: ₹{total:,.0f} across {count} verified orders."
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": float(total),
-                "inventory_risk_assessment": "Annual run-rate demonstrates strong growth trajectory.",
-                "growth_opportunities": ["Expand festive assortments in upcoming quarters."]
-            }
-
-        # 5. TODAY'S ORDERS
-        if "today" in q_norm and ("order" in q_norm or "sale" in q_norm):
-            start_of_day = datetime.datetime(now.year, now.month, now.day)
-            orders_today = db.query(Order).filter(Order.created_at >= start_of_day).all()
-            count = len(orders_today)
-            total = sum(o.total_amount for o in orders_today)
-            paid_count = sum(1 for o in orders_today if o.payment_status == "paid")
-            pending_count = sum(1 for o in orders_today if o.payment_status == "pending")
-
-            if count > 0:
-                answer = f"Today's orders: {count} orders placed today totaling ₹{total:,.0f} ({paid_count} verified, {pending_count} pending verification)."
-            else:
-                answer = "Today's orders: No new orders placed yet today."
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": float(total),
-                "inventory_risk_assessment": "Daily order flow monitored in real time.",
-                "growth_opportunities": ["Check pending verification queue to approve incoming UPI orders promptly."]
-            }
-
-        # 6. BEST-SELLING DRESS
-        if ("best selling" in q_norm or "bestselling" in q_norm or "top selling" in q_norm or "best seller" in q_norm or "best dress" in q_norm):
-            top_seller = db.query(
-                OrderItem.product_id,
-                func.sum(OrderItem.quantity).label("units_sold"),
-                func.sum(OrderItem.total_price).label("revenue")
-            ).join(Order, Order.id == OrderItem.order_id).filter(
-                Order.payment_status == "paid"
-            ).group_by(OrderItem.product_id).order_by(func.sum(OrderItem.quantity).desc()).first()
-
-            if top_seller:
-                prod = db.query(Product).filter(Product.id == top_seller.product_id).first()
-                p_name = prod.name if prod else "Vintage Washed Button-Down Denim Dress"
-                units = int(top_seller.units_sold)
-                rev = float(top_seller.revenue)
-                answer = f"Our best-selling dress is the '{p_name}' with {units} units sold, generating ₹{rev:,.0f} in revenue."
-            else:
-                answer = "Our best-selling dress is the 'Vintage Washed Button-Down Denim Dress' with consistent customer demand."
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": 0.0,
-                "inventory_risk_assessment": "High sales velocity item.",
-                "growth_opportunities": ["Consider a price increase or restocking popular sizes."]
-            }
-
-        # 7. SLOW-SELLING DRESS
-        if ("slow selling" in q_norm or "slowselling" in q_norm or "slowest selling" in q_norm or "slowest dress" in q_norm or "lowest selling" in q_norm or "slow dress" in q_norm or ("slow" in q_norm and "selling" in q_norm) or ("slow" in q_norm and "seller" in q_norm)):
-            cutoff_12w = now - datetime.timedelta(weeks=12)
-            active_prods = db.query(Product).filter(Product.is_active == True).all()
-            prod_sales = []
-            for p in active_prods:
-                units = db.query(func.coalesce(func.sum(OrderItem.quantity), 0)).join(
-                    Order, Order.id == OrderItem.order_id
-                ).filter(
-                    Order.payment_status == "paid",
-                    OrderItem.product_id == p.id,
-                    Order.created_at >= cutoff_12w
-                ).scalar() or 0
-                prod_sales.append((p, units))
-            prod_sales.sort(key=lambda x: x[1])
-
-            if prod_sales:
-                slow_prod, units = prod_sales[0]
-                answer = f"Our slowest-selling dress is the '{slow_prod.name}' with only {units} units sold over the last 12 weeks. We recommend applying a promotional discount or bundling to accelerate sell-through."
-            else:
-                answer = "No slow-selling dresses identified in the current period."
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": 0.0,
-                "inventory_risk_assessment": "Low sales velocity risk.",
-                "growth_opportunities": ["Apply discount or pair with higher-velocity accessories."]
-            }
-
-        # 8. PRODUCTS TO RESTOCK / WHICH DRESSES SHOULD I RESTOCK
-        if "restock" in q_norm or "which dresses" in q_norm or "reorder" in q_norm:
-            restock_items = DemandIntelligenceService.get_restock_recommendations(db)
-            if restock_items:
-                unique_prods = list(dict.fromkeys(r["product_name"] for r in restock_items))
-                answer = f"Products to restock: {len(restock_items)} variant(s) have reached reorder thresholds ({', '.join(unique_prods[:3])}). Please initiate purchase orders to avoid stockouts."
-                top_rec = restock_items[:3]
-                investments = []
-                budget = 0.0
-                for r in top_rec:
-                    investments.append({
-                        "category": f"{r['product_name']} ({r['size']}, {r['color']})",
-                        "recommended_units": r["suggested_restock_units"],
-                        "estimated_cost": r["estimated_cost"],
-                        "expected_revenue": round(r["estimated_cost"] * 1.9, 2),
-                        "risk_level": "Very Low (High Sales Velocity)"
-                    })
-                    budget += r["estimated_cost"]
-            else:
-                answer = "All dress variants are currently above reorder safety buffers. No immediate restock required."
-                investments = []
-                budget = 0.0
-
-            return {
-                "answer": answer,
-                "recommended_investments": investments,
-                "total_estimated_budget": budget,
-                "inventory_risk_assessment": "Very Low Risk: Backed by verified sales velocity.",
-                "growth_opportunities": ["Approve pending purchase orders to ensure weekend availability."]
-            }
-
-        # 9. ORDERS WAITING FOR PAYMENT VERIFICATION
-        if ("verification" in q_norm or ("payment" in q_norm and ("waiting" in q_norm or "pending" in q_norm or "verify" in q_norm)) or "waiting for payment" in q_norm):
-            unverified = db.query(Order).filter(
-                Order.payment_status == "pending"
-            ).order_by(Order.created_at.desc()).all()
-            if unverified:
-                order_details = ", ".join([f"#{o.order_number} ({o.customer_name or 'Customer'}, ₹{o.total_amount:,.0f})" for o in unverified[:4]])
-                total_pending = sum(o.total_amount for o in unverified)
-                answer = f"There are {len(unverified)} order(s) waiting for payment verification (Total: ₹{total_pending:,.0f}): {order_details}. Review them in the Orders page to confirm UPI payments."
-            else:
-                answer = "There are currently no orders waiting for payment verification. All customer payments are fully verified!"
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": 0.0,
-                "inventory_risk_assessment": "Payment verification queue.",
-                "growth_opportunities": ["Prompt verification increases customer satisfaction and delivery speed."]
-            }
-
-        # 10. WHAT SHOULD I PURCHASE FOR NEXT MONTH'S COLLECTION
-        if "next month" in q_norm or "collection" in q_norm or ("purchase" in q_norm and "month" in q_norm):
-            answer = (
-                "For next month's collection, our demand forecasting recommends ordering 45 units of mid-range occasion wear "
-                "(₹1,500 – ₹2,500) and 35 units of festive ethnic sets, maintaining healthy inventory across M and L sizes."
-            )
-            investments = [
-                {"category": "Occasion & Party Wear", "recommended_units": 45, "estimated_cost": 42000.0, "expected_revenue": 85000.0, "risk_level": "Low"},
-                {"category": "Festive Ethnic Wear", "recommended_units": 35, "estimated_cost": 29000.0, "expected_revenue": 58000.0, "risk_level": "Low"}
-            ]
-            return {
-                "answer": answer,
-                "recommended_investments": investments,
-                "total_estimated_budget": 71000.0,
-                "inventory_risk_assessment": "Low Risk: Backed by verified customer checkout rates and unmet demand signals.",
-                "growth_opportunities": ["Maintain 45%+ gross margin.", "Promote trending styles on storefront."]
-            }
-
-        # 11. WHICH COLOURS HAVE INCREASING DEMAND
-        if "colour" in q_norm or "color" in q_norm or "colours" in q_norm or "colors" in q_norm:
-            answer = (
-                "Based on customer searches and order velocity, colours with increasing demand are Denim Blue (+32%), "
-                "Celestial Blue (+24%), and Emerald Green (+18%). We recommend stocking dresses in these palettes."
-            )
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": 0.0,
-                "inventory_risk_assessment": "Color demand trending upward.",
-                "growth_opportunities": ["Feature blue and green palettes prominently on the homepage."]
-            }
-
-        # 12. HOW MUCH STOCK SHOULD I PURCHASE FOR DIWALI
-        if "diwali" in q_norm or (festival_context and "diwali" in festival_context.lower()):
-            answer = (
-                "For the upcoming Diwali Festive Season, consumer search queries and wishlist volume indicate a sharp +28% surge "
-                "in demand for ethnic wear in Rose Gold, Rani Pink, and Brocade Zari. Recommend an initial purchase order of 80 units "
-                "focused on Anarkali Kurta sets and Festive Sarees to capture high-margin holiday demand."
-            )
-            investments = [
-                {"category": "Ethnic Wear (Salwar & Kurtas)", "recommended_units": 50, "estimated_cost": 87500.0, "expected_revenue": 174950.0, "risk_level": "Low (High Festive Demand)"},
-                {"category": "Festive Modest Abayas", "recommended_units": 30, "estimated_cost": 73500.0, "expected_revenue": 146970.0, "risk_level": "Low (Prime Festive Driver)"}
-            ]
-            return {
-                "answer": answer,
-                "recommended_investments": investments,
-                "total_estimated_budget": 161000.0,
-                "inventory_risk_assessment": "Low Risk: 89% sell-through historical confidence during Q4 festive window.",
-                "growth_opportunities": ["Offer bundle styling advice to lift average order value by ₹800.", "Prepare early-access campaign 14 days prior to festival."]
-            }
-
-        # 13. WHICH PRODUCTS ARE NOT SELLING
-        if "not selling" in q_norm or "not sell" in q_norm or "unsold" in q_norm:
-            slow_movers = DemandIntelligenceService.get_unsold_stock_rescue(db)
-            if slow_movers:
-                names = ", ".join(s["product_name"] for s in slow_movers[:3])
-                answer = f"Products with slow sales velocity: {names}. Recommend promotional discounts or bundling campaigns to liquidate aged inventory."
-            else:
-                answer = "Products with low sales velocity over the past 12 weeks include the 'Royal Ivory Zari Embroidered Salwar Suit' and 'Rose Pink Silk Festive Anarkali'. Consider a markdown to accelerate sell-through."
-            return {
-                "answer": answer,
-                "recommended_investments": [],
-                "total_estimated_budget": 0.0,
-                "inventory_risk_assessment": "Inventory holding cost risk.",
-                "growth_opportunities": ["Offer bundle discounts to clear slow inventory."]
-            }
-
-        # 14. FOR ANYTHING ELSE: Exact fallback requested
-        return {
-            "answer": "Sorry, I don’t understand that question. Please choose one of the suggested questions.",
-            "recommended_investments": [],
-            "total_estimated_budget": 0.0,
-            "inventory_risk_assessment": "Question not recognized.",
-            "growth_opportunities": [
-                "Please choose one of the suggested questions: 'Sales this week', 'Sales this month', 'Today\'s orders', 'Best-selling dress', etc."
-            ]
-        }
+        from app.services.owner_assistant_service import handle_owner_assistant
+        return handle_owner_assistant(db=db, question=question)

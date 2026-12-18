@@ -7,7 +7,7 @@ import {
   ArrowLeft, ChevronLeft, ChevronRight, ShieldCheck, Info,
   X, SlidersHorizontal, Check, AlertCircle, Package, CreditCard,
   Upload, RefreshCw, QrCode, Minus, Plus, Mic, Volume2, VolumeX, Square, Maximize2,
-  LogIn, LogOut, MessageSquarePlus, Receipt, Lock, User as UserIcon, Eye, EyeOff
+  LogIn, LogOut, MessageSquarePlus, Receipt, Lock, User as UserIcon, Eye, EyeOff, Tag, Copy
 } from "lucide-react";
 import {
   fetchApi,
@@ -81,6 +81,7 @@ export interface MyOrderSummary {
   delivery_estimate?: string | null;
   delivered_at?: string | null;
   created_at?: string | null;
+  has_review?: boolean;
   items: {
     id: number;
     product_name: string;
@@ -113,6 +114,24 @@ export interface ReplaceOptionsResponse {
   similar_dresses: ReplaceProductOption[];
 }
 
+export interface ActiveOfferCardData {
+  id: number;
+  code: string;
+  title: string;
+  description?: string | null;
+  discount_type: "percent" | "flat";
+  discount_value: number;
+  min_order_amount: number;
+  max_discount?: number | null;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  product_id?: number | null;
+  product_name?: string | null;
+  category_id?: number | null;
+  category_name?: string | null;
+  festival_tag?: string | null;
+}
+
 export interface ChatOrderData {
   type:
     | "size_buttons"
@@ -121,6 +140,7 @@ export interface ChatOrderData {
     | "payment_method"
     | "upi_qr"
     | "digital_bill"
+    | "offers_list"
     | "order_status"
     | "order_status_result"
     | "my_orders"
@@ -148,6 +168,7 @@ export interface ChatOrderData {
   orderId?: number;
   tryOnData?: TryOnResultData;
   myOrdersList?: MyOrderSummary[];
+  offersList?: ActiveOfferCardData[];
   actionType?: "cancel" | "return" | "replace";
   targetOrder?: MyOrderSummary;
   reasons?: string[];
@@ -417,6 +438,12 @@ export default function WhatsAppChatPage() {
   const [isLoadingMyOrders, setIsLoadingMyOrders] = useState<boolean>(false);
   const [otherReasonInputs, setOtherReasonInputs] = useState<Record<string, string>>({});
   const [isActionSubmitting, setIsActionSubmitting] = useState<boolean>(false);
+  const [couponInput, setCouponInput] = useState<string>("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount_amount: number; title: string } | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [isValidatingCoupon, setIsValidatingCoupon] = useState<boolean>(false);
+  const [refundDestinationInput, setRefundDestinationInput] = useState<string>("");
+  const [reviewInputs, setReviewInputs] = useState<Record<number, { rating: number; text: string; open?: boolean; submitted?: boolean }>>({});
 
   // Chat messages initialized with the welcome message and quick choice buttons
   const [messages, setMessages] = useState<ChatMessageItem[]>(() => [
@@ -1380,6 +1407,114 @@ export default function WhatsAppChatPage() {
     ]);
   };
 
+  const handleApplyCoupon = async (subtotal: number) => {
+    const clean = couponInput.trim().toUpperCase();
+    if (!clean) {
+      setCouponError("Please enter a coupon code.");
+      return;
+    }
+    setIsValidatingCoupon(true);
+    setCouponError(null);
+    try {
+      const res = await fetchApi<{
+        valid: boolean;
+        code: string;
+        title: string;
+        discount_amount: number;
+      }>("/offers/validate", {
+        method: "POST",
+        body: JSON.stringify({ code: clean, subtotal }),
+      });
+      setAppliedCoupon({
+        code: res.code,
+        title: res.title,
+        discount_amount: res.discount_amount,
+      });
+    } catch (err: any) {
+      setAppliedCoupon(null);
+      setCouponError(err?.message || "Invalid coupon code.");
+    } finally {
+      setIsValidatingCoupon(false);
+    }
+  };
+
+  const handleSubmitOrderReview = async (orderId: number) => {
+    const entry = reviewInputs[orderId] || { rating: 5, text: "" };
+    if (!entry.text.trim() || entry.text.trim().length < 3) {
+      showToast("Please write a short review first.");
+      return;
+    }
+    setIsActionSubmitting(true);
+    try {
+      await fetchApi(`/orders/${orderId}/review`, {
+        method: "POST",
+        body: JSON.stringify({ rating: entry.rating || 5, text: entry.text.trim() }),
+      });
+      setReviewInputs((prev) => ({
+        ...prev,
+        [orderId]: { ...entry, open: false, submitted: true },
+      }));
+      showToast("Thank you for your review!");
+    } catch (err: any) {
+      showToast(err?.message || "Could not submit review.");
+    } finally {
+      setIsActionSubmitting(false);
+    }
+  };
+
+  const handleShowOffers = async () => {
+    const currentTime = getKolkataTime();
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `cust-offers-${Date.now()}`,
+        role: "customer",
+        content: "🏷️ Offers",
+        timestamp: currentTime,
+      },
+    ]);
+    setIsTyping(true);
+    try {
+      const res = await fetchApi<{ offers: ActiveOfferCardData[] }>("/offers/active");
+      const activeOffers = res?.offers || [];
+      setMessages((prev) => [
+        ...prev,
+        activeOffers.length === 0
+          ? {
+              id: `asst-offers-empty-${Date.now()}`,
+              role: "assistant",
+              content: "No offers running right now. Check back soon.",
+              timestamp: getKolkataTime(),
+              showActionButtons: true,
+            }
+          : {
+              id: `asst-offers-${Date.now()}`,
+              role: "assistant",
+              content: `Here are our ${activeOffers.length} active offer(s) right now! Copy a code and apply it at checkout:`,
+              timestamp: getKolkataTime(),
+              orderData: {
+                type: "offers_list",
+                offersList: activeOffers,
+              },
+              showActionButtons: true,
+            },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `asst-offers-err-${Date.now()}`,
+          role: "assistant",
+          content: "Could not load offers right now. Please try again in a moment.",
+          timestamp: getKolkataTime(),
+          showActionButtons: true,
+        },
+      ]);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
   const handleConfirmOrder = () => {
     const currentTime = getKolkataTime();
     setMessages((prev) => [
@@ -1433,9 +1568,13 @@ export default function WhatsAppChatPage() {
           address: custAddress,
           pincode: cleanPincode,
           payment_method: method,
+          coupon_code: appliedCoupon?.code || null,
           session_id: sessionId,
         }),
       });
+      setAppliedCoupon(null);
+      setCouponInput("");
+      setCouponError(null);
 
       setPlacedOrderNumber(res.order_number);
       setPlacedOrderId(res.order_id);
@@ -2042,8 +2181,14 @@ export default function WhatsAppChatPage() {
       }
       const res = await fetchApi<{ success: boolean; return_id: number; status: string; message: string }>("/orders/return", {
         method: "POST",
-        body: JSON.stringify({ order_number: ord.order_number, reason, photo_url: photoUrl }),
+        body: JSON.stringify({
+          order_number: ord.order_number,
+          reason,
+          photo_url: photoUrl,
+          refund_destination: ord.payment_method === "cod" ? refundDestinationInput.trim() : undefined,
+        }),
       });
+      setRefundDestinationInput("");
       setMessages((prev) => [
         ...prev,
         ...(file
@@ -2352,9 +2497,13 @@ export default function WhatsAppChatPage() {
       return;
     }
 
-    // Check if user tapped 'Customised for me'
+    // Check if user tapped 'Customised for me' or 'Offers'
     if (text === "✨ Customised for me") {
       handleOpenCustomiseForm();
+      return;
+    }
+    if (text === "🏷️ Offers") {
+      await handleShowOffers();
       return;
     }
 
@@ -2401,6 +2550,8 @@ export default function WhatsAppChatPage() {
           order_action_intent?: "cancel" | "return" | "replace";
           product_ids?: number[];
           path?: string;
+          intent?: string;
+          offers?: ActiveOfferCardData[];
         };
       }>("/chat/message", {
         method: "POST",
@@ -2532,6 +2683,7 @@ export default function WhatsAppChatPage() {
       // Quick choices stay available after every assistant reply.
       const isGreetingResponse = true;
 
+      const offersFromChat = response.metadata?.offers;
       setMessages((prev) => {
         if (prev.some((m) => m.id === assistantMsgId)) return prev;
         return [
@@ -2542,6 +2694,10 @@ export default function WhatsAppChatPage() {
             content: fullContent,
             timestamp: getKolkataTime(response.created_at),
             products: response.suggested_products || [],
+            orderData:
+              offersFromChat && offersFromChat.length > 0
+                ? { type: "offers_list", offersList: offersFromChat }
+                : undefined,
             showActionButtons: isGreetingResponse || false,
           }
         ];
@@ -2869,6 +3025,17 @@ export default function WhatsAppChatPage() {
                     type="button"
                     onClick={() => {
                       setShowMenu(false);
+                      handleShowOffers();
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-gray-700 font-medium cursor-pointer"
+                  >
+                    <Tag className="w-4 h-4 text-[#008069]" />
+                    <span>Offers</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
                       handleNewChat();
                     }}
                     className="w-full text-left px-4 py-2 hover:bg-gray-100 flex items-center gap-2 text-gray-700 font-medium cursor-pointer"
@@ -3094,6 +3261,16 @@ export default function WhatsAppChatPage() {
                       </button>
                       <button
                         type="button"
+                        onClick={handleShowOffers}
+                        disabled={isTyping}
+                        className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 active:scale-95 font-bold text-xs px-3.5 py-2 rounded-full border border-emerald-300 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>🏷️</span>
+                        <span>Offers</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setIsCartOpen(true)}
                         className="bg-[#fff7f9] hover:bg-[#fdeef2] text-[#a61e4d] font-bold text-xs px-3.5 py-2 rounded-full border border-pink-200 shadow-2xs transition-all flex items-center gap-1.5"
                       >
@@ -3185,8 +3362,49 @@ export default function WhatsAppChatPage() {
                             <h4 className="font-bold text-gray-900 leading-tight">{msg.orderData.product.name}</h4>
                             <p className="text-gray-600">Size: <span className="font-bold text-gray-900">{msg.orderData.selectedSize}</span></p>
                             <p className="text-gray-600">Qty: <span className="font-bold text-gray-900">{msg.orderData.quantity}</span> × ₹{msg.orderData.product.price.toLocaleString("en-IN")}</p>
-                            <p className="text-emerald-800 font-bold text-sm">Total: ₹{(msg.orderData.total || 0).toLocaleString("en-IN")}</p>
+                            {appliedCoupon ? (
+                              <>
+                                <p className="text-emerald-700 font-semibold">
+                                  Coupon {appliedCoupon.code}: -₹{appliedCoupon.discount_amount.toLocaleString("en-IN")}
+                                </p>
+                                <p className="text-emerald-800 font-bold text-sm">
+                                  Total: ₹{Math.max(0, (msg.orderData.total || 0) - appliedCoupon.discount_amount).toLocaleString("en-IN")}
+                                </p>
+                              </>
+                            ) : (
+                              <p className="text-emerald-800 font-bold text-sm">Total: ₹{(msg.orderData.total || 0).toLocaleString("en-IN")}</p>
+                            )}
                           </div>
+                        </div>
+
+                        {/* Coupon Code Input */}
+                        <div className="bg-white/90 p-2 rounded-lg border border-emerald-100 space-y-1">
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="Have a coupon? (e.g. WELCOME10)"
+                              value={couponInput}
+                              onChange={(e) => {
+                                setCouponInput(e.target.value.toUpperCase());
+                                setCouponError(null);
+                              }}
+                              className="flex-1 px-2.5 py-1.5 text-xs font-mono uppercase border border-gray-300 rounded-lg bg-white text-gray-900"
+                            />
+                            <button
+                              type="button"
+                              disabled={isValidatingCoupon}
+                              onClick={() => handleApplyCoupon(msg.orderData!.total || 0)}
+                              className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-50"
+                            >
+                              {isValidatingCoupon ? "..." : "Apply"}
+                            </button>
+                          </div>
+                          {couponError && <p className="text-[11px] text-rose-600 font-semibold">{couponError}</p>}
+                          {appliedCoupon && (
+                            <p className="text-[11px] text-emerald-700 font-semibold">
+                              Applied {appliedCoupon.code} ({appliedCoupon.title})
+                            </p>
+                          )}
                         </div>
 
                         <div className="bg-white/80 p-2.5 rounded-lg border border-emerald-100 text-[11px] text-gray-700 space-y-0.5">
@@ -3335,6 +3553,83 @@ export default function WhatsAppChatPage() {
                       </div>
                     )}
 
+                    {/* 5C. Active Offers Cards */}
+                    {msg.orderData.type === "offers_list" && msg.orderData.offersList && (
+                      <div className="space-y-2.5">
+                        {msg.orderData.offersList.map((offer) => {
+                          const discountLabel =
+                            offer.discount_type === "percent"
+                              ? `${offer.discount_value}% OFF`
+                              : `₹${offer.discount_value} OFF`;
+                          const shopTarget = offer.product_name || offer.category_name;
+                          return (
+                            <div
+                              key={offer.id}
+                              className={`rounded-xl border p-3 space-y-2 ${
+                                offer.festival_tag
+                                  ? "bg-rose-50/70 border-rose-200"
+                                  : "bg-emerald-50/50 border-emerald-200"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  {offer.festival_tag && (
+                                    <span className="inline-block mb-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                                      🎄 {offer.festival_tag}
+                                    </span>
+                                  )}
+                                  <div className="text-xs font-bold text-gray-900">{offer.title}</div>
+                                </div>
+                                <span className="text-sm font-extrabold text-[#008069] shrink-0">
+                                  {discountLabel}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 bg-white rounded-lg px-2.5 py-1.5 border border-gray-200">
+                                <span className="font-mono text-xs font-extrabold text-gray-900 tracking-wider">
+                                  {offer.code}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(offer.code).catch(() => {});
+                                    setCouponInput(offer.code);
+                                    showToast(`Copied ${offer.code}`);
+                                  }}
+                                  className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>Copy</span>
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600">
+                                <span>
+                                  {offer.min_order_amount > 0
+                                    ? `Min order ₹${offer.min_order_amount.toLocaleString("en-IN")}`
+                                    : "No minimum order"}
+                                  {offer.max_discount ? ` • Max ₹${offer.max_discount}` : ""}
+                                </span>
+                                <span>
+                                  {offer.valid_until ? `Valid till ${offer.valid_until}` : "Limited time"}
+                                </span>
+                              </div>
+
+                              {shopTarget && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendMessage(`Show me ${shopTarget} dresses`)}
+                                  className="w-full py-1.5 px-3 bg-[#008069] hover:bg-[#00705b] text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                                >
+                                  Shop these dresses
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {/* 6. Order Status Lookup Input */}
                     {msg.orderData.type === "order_status" && (
                       <div className="space-y-3 bg-amber-50/70 p-3 rounded-xl border border-amber-200">
@@ -3455,21 +3750,88 @@ export default function WhatsAppChatPage() {
                               </button>
                             )}
                             {isOrderDelivered(ord.status) && (
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectOrderForAction(ord, "return")}
-                                  className="py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold cursor-pointer"
-                                >
-                                  Return
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectOrderForAction(ord, "replace")}
-                                  className="py-1.5 bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 rounded-lg text-[11px] font-bold cursor-pointer"
-                                >
-                                  Replace
-                                </button>
+                              <div className="space-y-1.5">
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectOrderForAction(ord, "return")}
+                                    className="py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Return
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectOrderForAction(ord, "replace")}
+                                    className="py-1.5 bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Replace
+                                  </button>
+                                </div>
+                                {!(ord.has_review || reviewInputs[ord.id]?.submitted) ? (
+                                  reviewInputs[ord.id]?.open ? (
+                                    <div className="p-2 bg-white border border-emerald-200 rounded-lg space-y-1.5">
+                                      <div className="flex items-center gap-1 text-[11px]">
+                                        <span className="font-semibold text-gray-700">Rating:</span>
+                                        {[1, 2, 3, 4, 5].map((star) => (
+                                          <button
+                                            key={star}
+                                            type="button"
+                                            onClick={() =>
+                                              setReviewInputs((prev) => ({
+                                                ...prev,
+                                                [ord.id]: { rating: star, text: prev[ord.id]?.text || "", open: true },
+                                              }))
+                                            }
+                                            className={`px-1.5 py-0.5 rounded text-[11px] font-bold cursor-pointer ${
+                                              (reviewInputs[ord.id]?.rating || 5) >= star
+                                                ? "bg-amber-400 text-white"
+                                                : "bg-gray-100 text-gray-500"
+                                            }`}
+                                          >
+                                            ★
+                                          </button>
+                                        ))}
+                                      </div>
+                                      <input
+                                        type="text"
+                                        placeholder="Write a quick review..."
+                                        value={reviewInputs[ord.id]?.text || ""}
+                                        onChange={(e) =>
+                                          setReviewInputs((prev) => ({
+                                            ...prev,
+                                            [ord.id]: { rating: prev[ord.id]?.rating || 5, text: e.target.value, open: true },
+                                          }))
+                                        }
+                                        className="w-full px-2 py-1 border border-gray-300 rounded text-[11px] text-gray-900"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={isActionSubmitting}
+                                        onClick={() => handleSubmitOrderReview(ord.id)}
+                                        className="w-full py-1 bg-[#008069] text-white rounded text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                      >
+                                        Submit Review
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setReviewInputs((prev) => ({
+                                          ...prev,
+                                          [ord.id]: { rating: 5, text: "", open: true },
+                                        }))
+                                      }
+                                      className="w-full py-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                                    >
+                                      Rate &amp; Review
+                                    </button>
+                                  )
+                                ) : (
+                                  <div className="text-[11px] text-emerald-700 font-semibold text-center">
+                                    ✓ Reviewed
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -3590,6 +3952,27 @@ export default function WhatsAppChatPage() {
                     {/* 7F. Return Optional Photo Step */}
                     {msg.orderData.type === "return_photo_step" && msg.orderData.targetOrder && (
                       <div className="space-y-2">
+                        {msg.orderData.targetOrder.payment_method === "cod" ? (
+                          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl space-y-1">
+                            <label className="block text-[11px] font-bold text-amber-900">
+                              COD Refund Destination (UPI ID or last 4 digits of bank a/c) *
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. name@okaxis or 1234"
+                              value={refundDestinationInput}
+                              onChange={(e) => setRefundDestinationInput(e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs text-gray-900"
+                            />
+                            <p className="text-[10px] text-amber-800">
+                              Full bank numbers are never stored — only UPI ID or masked last 4 digits.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="p-2 bg-violet-50 border border-violet-200 rounded-xl text-[11px] text-violet-900 font-medium">
+                            Online payment refund will go back to your original UPI / payment method.
+                          </div>
+                        )}
                         <label className="w-full py-2 px-3 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
                           <Upload className="w-3.5 h-3.5" />
                           <span>{isActionSubmitting ? "Uploading..." : "Upload Photo & Submit"}</span>

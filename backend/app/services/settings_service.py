@@ -15,6 +15,9 @@ DEFAULT_SETTINGS = {
     "shop_phone": "+91 98765 43210",
     "gst_number": "",
     "delivery_charge": "0",
+    "negotiation_enabled": "true",
+    "negotiation_max_discount_pct": "5",
+    "negotiation_min_order_amount": "1500",
 }
 
 
@@ -116,6 +119,36 @@ def set_shop_settings(
     if delivery_charge is not None:
         set_setting(db, "delivery_charge", str(round(max(0.0, float(delivery_charge)), 2)))
     return get_shop_settings(db)
+
+
+def get_negotiation_settings(db: Session) -> dict:
+    """Return owner negotiation rules from app_settings."""
+    raw_enabled = (get_setting(db, "negotiation_enabled", DEFAULT_SETTINGS["negotiation_enabled"]) or "true").strip().lower()
+    enabled = raw_enabled in ("true", "1", "yes", "on")
+    max_pct = _parse_nonneg_float(get_setting(db, "negotiation_max_discount_pct", "5"), 5.0)
+    max_pct = min(10.0, max(0.0, max_pct))
+    min_order = _parse_nonneg_float(get_setting(db, "negotiation_min_order_amount", "1500"), 1500.0)
+    return {
+        "negotiation_enabled": enabled,
+        "negotiation_max_discount_pct": max_pct,
+        "negotiation_min_order_amount": min_order,
+    }
+
+
+def set_negotiation_settings(
+    db: Session,
+    negotiation_enabled: Optional[bool] = None,
+    negotiation_max_discount_pct: Optional[float] = None,
+    negotiation_min_order_amount: Optional[float] = None,
+) -> dict:
+    if negotiation_enabled is not None:
+        set_setting(db, "negotiation_enabled", "true" if negotiation_enabled else "false")
+    if negotiation_max_discount_pct is not None:
+        clamped = min(10.0, max(0.0, round(float(negotiation_max_discount_pct), 2)))
+        set_setting(db, "negotiation_max_discount_pct", str(clamped))
+    if negotiation_min_order_amount is not None:
+        set_setting(db, "negotiation_min_order_amount", str(round(max(0.0, float(negotiation_min_order_amount)), 2)))
+    return get_negotiation_settings(db)
 
 def get_setting(db: Session, key: str, default: Optional[str] = None) -> str:
     try:
